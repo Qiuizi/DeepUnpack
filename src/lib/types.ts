@@ -12,7 +12,8 @@ export interface ExtractOptions {
 
 export const DEFAULT_OPTIONS: ExtractOptions = {
   maxDepth: 10,
-  maxTotalBytes: 20 * 1024 ** 3,
+  /** 累计解压体积上限，0 = 不限制 */
+  maxTotalBytes: 200 * 1024 ** 3,
   cleanupIntermediate: true,
   flattenSingleDir: true,
   removeJunk: true,

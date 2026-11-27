@@ -32,7 +32,8 @@ impl Default for ExtractOptions {
     fn default() -> Self {
         Self {
             max_depth: 10,
-            max_total_bytes: 20 * 1024 * 1024 * 1024,
+            // 200 GB；0 表示不限制
+            max_total_bytes: 200 * 1024 * 1024 * 1024,
             cleanup_intermediate: true,
             flatten_single_dir: true,
             remove_junk: true,
@@ -285,16 +286,21 @@ impl<'a, 'b> Runner<'a, 'b> {
     /// 找到能打开 archive 的密码。Ok(None) 表示无需密码。
     fn find_password(&mut self, archive: &Path, depth: u32) -> Result<(Option<String>, Option<sevenzip::Listing>), Fail> {
         let exe = self.ctx.seven_zip.clone();
+        let cancel = Some(self.ctx.cancel);
         // 快速路径：未加密的包直接 list 成功且无加密条目，不必再 test 一遍
-        if let Some(l) = sevenzip::list(&exe, archive, None) {
+        let plain_listing = sevenzip::list(&exe, archive, None);
+        if let Some(l) = &plain_listing {
             if !l.any_encrypted && !l.paths.is_empty() {
-                return Ok((None, Some(l)));
+                return Ok((None, plain_listing));
             }
         }
-        match sevenzip::test(&exe, archive, None) {
+        // 文件头未加密时，只拿一个最小条目来测密码，而不是把整个包完整测一遍
+        let probe = plain_listing.as_ref().and_then(|l| l.probe_entry());
+        match sevenzip::test_with(&exe, archive, None, probe.as_deref(), cancel) {
             Probe::Ok => return Ok((None, None)),
             Probe::NotArchive => return Err(Fail::NotArchive),
             Probe::Error(m) => return Err(Fail::Other(m)),
+            Probe::Cancelled => return Err(Fail::Cancelled),
             Probe::WrongPassword => {}
         }
         let cands = self.candidates(archive);
@@ -303,15 +309,25 @@ impl<'a, 'b> Runner<'a, 'b> {
             if self.ctx.cancel.load(std::sync::atomic::Ordering::SeqCst) {
                 return Err(Fail::Cancelled);
             }
-            match sevenzip::test(&exe, archive, Some(pw)) {
+            // 文件头加密（如 7z -mhe）时：密码对了才能列出目录，列出来后同样只测一个条目
+            let mut listing = None;
+            let entry = match &probe {
+                Some(e) => Some(e.clone()),
+                None => {
+                    listing = sevenzip::list(&exe, archive, Some(pw));
+                    listing.as_ref().and_then(|l| l.probe_entry())
+                }
+            };
+            match sevenzip::test_with(&exe, archive, Some(pw), entry.as_deref(), cancel) {
                 Probe::Ok => {
                     self.log("success", depth, format!("密码命中（第 {} 个候选）", i + 1), Some(archive));
                     if !self.used_passwords.contains(pw) {
                         self.used_passwords.insert(0, pw.clone());
                     }
-                    return Ok((Some(pw.clone()), None));
+                    return Ok((Some(pw.clone()), listing));
                 }
                 Probe::WrongPassword => continue,
+                Probe::Cancelled => return Err(Fail::Cancelled),
                 Probe::NotArchive => return Err(Fail::NotArchive),
                 Probe::Error(m) => {
                     // 某些格式密码错误时只报 CRC/Data Error，继续尝试下一个
@@ -332,13 +348,26 @@ impl<'a, 'b> Runner<'a, 'b> {
         let (pw, listing) = self.find_password(archive, depth)?;
         let exe = self.ctx.seven_zip.clone();
         let listing = listing.or_else(|| sevenzip::list(&exe, archive, pw.as_deref()));
+        // 中间层压缩包本身已经算进累计体积里了（它是上一层解出来的文件），它的内容是“替换”它，
+        // 不能再叠加一次；否则 17 GB 的外层包里套 17 GB 的内层包，就会被误判成 34 GB 超限。
+        let container_bytes: u64 = if is_inside(archive, &self.root) {
+            detect::volume_siblings(archive)
+                .iter()
+                .filter_map(|v| std::fs::metadata(v).ok())
+                .map(|m| m.len())
+                .sum()
+        } else {
+            0
+        };
         if let Some(l) = &listing {
             if let Some(bad) = l.paths.iter().find(|p| sevenzip::is_unsafe_entry(p)) {
                 return Err(Fail::Other(format!("包含可疑路径（路径穿越）：{bad}，已拒绝解压")));
             }
-            if self.total_bytes.saturating_add(l.total_size) > self.opts.max_total_bytes {
+            if self.opts.max_total_bytes > 0
+                && self.total_bytes.saturating_sub(container_bytes).saturating_add(l.total_size) > self.opts.max_total_bytes
+            {
                 return Err(Fail::Other(format!(
-                    "超出累计解压体积上限（{} GB）",
+                    "超出累计解压体积上限（{} GB），可在「高级选项」里调大后重试",
                     self.opts.max_total_bytes / 1024 / 1024 / 1024
                 )));
             }
@@ -371,7 +400,7 @@ impl<'a, 'b> Runner<'a, 'b> {
             Some(l) if l.total_size > 0 => l.total_size,
             _ => dir_stats(out).1,
         };
-        self.total_bytes = self.total_bytes.saturating_add(size);
+        self.total_bytes = self.total_bytes.saturating_sub(container_bytes).saturating_add(size);
         if self.opts.remove_junk {
             remove_junk(out);
         }
@@ -506,7 +535,11 @@ impl<'a, 'b> Runner<'a, 'b> {
         };
         let message = match status {
             JobStatus::Success => format!("完成：解开 {} 层 / {} 个压缩包，得到 {} 个文件", self.layers, self.extracted, files),
-            JobStatus::Partial => format!("部分完成：{} 个包失败", self.failed.len()),
+            JobStatus::Partial => format!(
+                "部分完成：{} 个包失败（{}）",
+                self.failed.len(),
+                self.failed.first().map(|f| f.reason.as_str()).unwrap_or("")
+            ),
             JobStatus::NeedPassword => format!("{} 个包需要密码，补充密码后可一键重试", self.failed.iter().filter(|f| f.need_password).count()),
             JobStatus::Failed => self.failed.first().map(|f| f.reason.clone()).unwrap_or_else(|| "失败".into()),
             JobStatus::Cancelled => "已取消".into(),

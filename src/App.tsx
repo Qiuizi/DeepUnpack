@@ -19,6 +19,8 @@ import RenamePage from "./pages/RenamePage";
 
 export type Tab = "unpack" | "browse" | "rename";
 
+const LEGACY_MAX_TOTAL_BYTES = 20 * 1024 ** 3;
+
 const THEME_NEXT: Record<ThemeMode, ThemeMode> = { system: "light", light: "dark", dark: "system" };
 const THEME_META: Record<ThemeMode, { icon: typeof Sun; label: string }> = {
   system: { icon: Monitor, label: "外观：跟随系统" },
@@ -86,7 +88,13 @@ export default function App() {
   useEffect(() => {
     api
       .getSettings()
-      .then((s) => s.options && setOptions({ ...DEFAULT_OPTIONS, ...s.options }))
+      .then((s) => {
+        if (!s.options) return;
+        const o = { ...DEFAULT_OPTIONS, ...s.options };
+        // 旧版默认上限 20 GB 太小（大包里套大包就会误判超限），自动迁移到新默认值
+        if (o.maxTotalBytes === LEGACY_MAX_TOTAL_BYTES) o.maxTotalBytes = DEFAULT_OPTIONS.maxTotalBytes;
+        setOptions(o);
+      })
       .catch(() => {});
     refreshTools();
   }, [refreshTools]);

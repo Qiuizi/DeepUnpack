@@ -125,6 +125,52 @@ fn e2e_keep_intermediate_when_cleanup_off() {
     assert!(find_file(&out, "secret.txt").is_some());
 }
 
+/// 回归：外层 7z(仅存储) 里套一个几乎同样大的加密 rar/zip，中间层不能被重复计入累计体积上限。
+/// （真实案例：17 GB 的外层包里是 17 GB 的内层包，默认 20 GB 上限却报“超出累计解压体积上限”。）
+#[test]
+fn e2e_size_cap_does_not_double_count_intermediate() {
+    let exe = seven_zip();
+    let tmp = tempfile::tempdir().unwrap();
+    let stage = tmp.path().join("stage");
+    fs::create_dir_all(&stage).unwrap();
+    let data = stage.join("video.bin");
+    // 伪随机数据，压缩不了，模拟视频
+    let mut x: u32 = 12345;
+    let bytes: Vec<u8> = (0..600 * 1024).map(|_| { x = x.wrapping_mul(1103515245).wrapping_add(12345); (x >> 16) as u8 }).collect();
+    fs::write(&data, &bytes).unwrap();
+    let inner = stage.join("v4.zip");
+    sevenzip::create(&exe, &inner, &[&data], Some("inner-pw"), &["-tzip", "-mx0"]).unwrap();
+    let outer = tmp.path().join("v4.7删除z");
+    sevenzip::create(&exe, &tmp.path().join("o.7z"), &[&inner], Some("outer-pw"), &["-t7z", "-mx0"]).unwrap();
+    fs::rename(tmp.path().join("o.7z"), &outer).unwrap();
+    // 上限 1 MB：真实内容只有 600 KB，但「外层内容 + 内层内容」叠加会是 1.2 MB
+    let opts = ExtractOptions { max_total_bytes: 1024 * 1024, ..Default::default() };
+    let ctx = ExtractCtx {
+        seven_zip: exe.clone(),
+        session_passwords: vec!["outer-pw".into(), "inner-pw".into()],
+        book_passwords: vec![],
+        cancel: &NO_CANCEL,
+    };
+    let report = extractor::extract_deep(&outer, &opts, &ctx, &mut |_| {});
+    assert_eq!(report.status, JobStatus::Success, "{}", report.message);
+    assert_eq!(report.layers, 2);
+    let out = PathBuf::from(report.output_dir.unwrap());
+    assert_eq!(fs::read(find_file(&out, "video.bin").unwrap()).unwrap(), bytes);
+
+    // 真正超限仍然会被拦下
+    let tiny = ExtractOptions { max_total_bytes: 300 * 1024, ..Default::default() };
+    let report = extractor::extract_deep(&outer, &tiny, &ctx, &mut |_| {});
+    assert_ne!(report.status, JobStatus::Success);
+    assert!(report.message.contains("上限"), "{}", report.message);
+
+    // 0 = 不限制
+    let unlimited = ExtractOptions { max_total_bytes: 0, ..Default::default() };
+    let report = extractor::extract_deep(&outer, &unlimited, &ctx, &mut |_| {});
+    assert_eq!(report.status, JobStatus::Success, "{}", report.message);
+    // 默认上限 200 GB
+    assert_eq!(ExtractOptions::default().max_total_bytes, 200 * 1024 * 1024 * 1024);
+}
+
 #[test]
 fn e2e_need_password_then_retry() {
     let exe = seven_zip();
@@ -230,6 +276,35 @@ fn magic_detection_ignores_extension() {
     let docx = tmp.path().join("x.docx");
     fs::copy(&z, &docx).unwrap();
     assert!(detect::detect_archive(&docx).is_none());
+}
+
+/// 测密码只测单个条目：正确/错误密码都能判对；头加密的包用 list 拿到条目；取消标志能立即中止。
+#[test]
+fn password_probe_single_entry_and_cancel() {
+    let exe = seven_zip();
+    let tmp = tempfile::tempdir().unwrap();
+    let small = tmp.path().join("小 文件.txt");
+    let big = tmp.path().join("big.bin");
+    fs::write(&small, "hi").unwrap();
+    fs::write(&big, vec![7u8; 512 * 1024]).unwrap();
+    for (name, extra) in [("p.zip", vec!["-tzip"]), ("p.7z", vec!["-t7z"]), ("h.7z", vec!["-t7z", "-mhe=on"])] {
+        let arc = tmp.path().join(name);
+        sevenzip::create(&exe, &arc, &[&big, &small], Some("right"), &extra).unwrap();
+        let listing = sevenzip::list(&exe, &arc, Some("right")).expect("list with right password");
+        let entry = listing.probe_entry().expect("probe entry");
+        if name == "p.zip" {
+            assert!(entry.ends_with("小 文件.txt"), "zip 应选最小条目，实际 {entry}");
+        }
+        assert_eq!(sevenzip::test_with(&exe, &arc, Some("right"), Some(&entry), None), sevenzip::Probe::Ok, "{name}");
+        assert_eq!(sevenzip::test_with(&exe, &arc, Some("wrong"), Some(&entry), None), sevenzip::Probe::WrongPassword, "{name}");
+        assert_eq!(sevenzip::test_with(&exe, &arc, Some("wrong"), None, None), sevenzip::Probe::WrongPassword, "{name}");
+        // 不存在的条目：回退整包测试，不会误判为 Ok
+        assert_eq!(sevenzip::test_with(&exe, &arc, Some("wrong"), Some("nope.txt"), None), sevenzip::Probe::WrongPassword, "{name}");
+        let cancel = AtomicBool::new(true);
+        assert_eq!(sevenzip::test_with(&exe, &arc, Some("right"), None, Some(&cancel)), sevenzip::Probe::Cancelled, "{name}");
+    }
+    // 头加密：不给密码列不出来
+    assert!(sevenzip::list(&exe, &tmp.path().join("h.7z"), None).is_none());
 }
 
 // ---------------- 批量重命名 ----------------

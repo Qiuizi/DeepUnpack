@@ -32,7 +32,7 @@ function Num({ label, value, onChange, min }: { label: string; value: number; on
   return (
     <label className="flex min-w-0 flex-1 flex-col gap-1">
       <span className="text-[11.5px] text-ink-3">{label}</span>
-      <Input className="tnum" type="number" min={min} value={value} onChange={(e) => onChange(Number(e.target.value) || 0)} />
+      <Input className="tnum" type="number" step={1} min={min} value={value} onChange={(e) => onChange(Math.trunc(Number(e.target.value)) || 0)} />
     </label>
   );
 }
@@ -176,7 +176,8 @@ export default function RenamePage({
     }
   };
 
-  const allChecked = paths.length > 0 && unchecked.size === 0;
+  // 用实际勾选数判断，避免已移出列表的文件残留在 unchecked 里导致表头复选框永远是半选
+  const allChecked = paths.length > 0 && targets.length === paths.length;
   const n = rules.numbering;
   const numSample = `${String(n.start).padStart(n.pad, "0")}`;
 
@@ -328,7 +329,7 @@ export default function RenamePage({
               <thead className="sticky top-0 z-10 bg-surface text-left text-[11.5px] text-ink-3 shadow-[0_1px_0_var(--border-hairline)]">
                 <tr className="h-9">
                   <th className="w-11 pl-5 font-normal">
-                    <Checkbox checked={allChecked} indeterminate={!allChecked && unchecked.size < paths.length} onChange={(v) => setUnchecked(v ? new Set() : new Set(paths))} />
+                    <Checkbox checked={allChecked} indeterminate={!allChecked && targets.length > 0} onChange={(v) => setUnchecked(v ? new Set() : new Set(paths))} />
                   </th>
                   <th className="w-10 font-medium">#</th>
                   <th className="font-medium">原文件名</th>

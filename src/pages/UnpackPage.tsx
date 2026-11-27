@@ -57,7 +57,7 @@ function PasswordChips({ value, onChange, placeholder, className }: { value: str
   return (
     <div
       className={cx(
-        "du-ease flex h-8 flex-nowrap items-center gap-1 overflow-hidden rounded-[8px] border border-hairline bg-surface pr-1 pl-2.5 focus-within:border-accent focus-within:ring-3 focus-within:ring-accent-soft",
+        "du-ease flex min-h-8 flex-wrap items-center gap-1 rounded-[8px] border border-hairline bg-surface py-[3px] pr-1 pl-2.5 focus-within:border-accent focus-within:ring-3 focus-within:ring-accent-soft",
         className,
       )}
     >
@@ -131,7 +131,7 @@ function JobRow({ job, jobs, onOpenInBrowser }: { job: Job; jobs: Jobs; onOpenIn
           <div className="tnum mt-0.5 truncate text-[12px] text-ink-3">{meta.join(" · ")}</div>
         </div>
         <div className={cx("tnum shrink-0 text-right text-[12.5px] font-medium", st.cls)}>{st.text}</div>
-        <div className="flex w-[150px] shrink-0 items-center justify-end gap-0.5">
+        <div className="flex min-w-[150px] shrink-0 items-center justify-end gap-0.5">
           {job.status === "queued" && (
             <Button size="sm" onClick={() => jobs.runSingle(job.id)} disabled={jobs.running}>
               <Play size={12} strokeWidth={2} /> 解压
@@ -177,7 +177,7 @@ function JobRow({ job, jobs, onOpenInBrowser }: { job: Job; jobs: Jobs; onOpenIn
         <div className="du-fade-in mx-4 mb-3 flex items-center gap-2 rounded-[10px] bg-warn-soft py-1.5 pr-1.5 pl-3">
           <span className="shrink-0 text-[12.5px] font-medium text-warn">补充密码</span>
           <PasswordChips className="flex-1" value={job.extraPasswords} onChange={(v) => jobs.setExtraPasswords(job.id, v)} placeholder="输入密码后回车，可多个" />
-          <Button size="sm" variant="primary" disabled={jobs.running || !job.extraPasswords.length} onClick={() => jobs.runSingle(job.id)}>
+          <Button size="sm" variant="primary" disabled={jobs.running} onClick={() => jobs.runSingle(job.id)} title="用这里补充的密码 + 上方候选密码 + 密码本重试">
             <RotateCcw size={12} strokeWidth={2} /> 重试
           </Button>
         </div>
@@ -338,13 +338,19 @@ export default function UnpackPage({
               <Input className="tnum" type="number" min={1} max={50} value={options.maxDepth} onChange={(e) => set("maxDepth", Math.max(1, Math.min(50, Number(e.target.value) || 10)))} />
             </label>
             <label className="flex flex-col gap-1.5">
-              <span className="text-[12px] text-ink-2">累计体积上限（GB）</span>
+              <span className="text-[12px] text-ink-2">累计体积上限（GB，0 = 不限）</span>
               <Input
                 className="tnum"
                 type="number"
-                min={1}
+                min={0}
+                step={1}
+                title="防压缩炸弹：解出的内容累计超过这个体积就停止。填 0 表示不限制"
                 value={Math.round(options.maxTotalBytes / 1024 ** 3)}
-                onChange={(e) => set("maxTotalBytes", Math.max(1, Number(e.target.value) || 20) * 1024 ** 3)}
+                onChange={(e) => {
+                  if (e.target.value === "") return;
+                  const gb = Math.max(0, Math.trunc(Number(e.target.value)) || 0);
+                  set("maxTotalBytes", gb * 1024 ** 3);
+                }}
               />
             </label>
             <div className="flex min-w-0 flex-col gap-1.5">

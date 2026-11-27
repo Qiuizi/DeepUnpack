@@ -101,6 +101,7 @@ pub enum Probe {
     WrongPassword,
     NotArchive,
     Error(String),
+    Cancelled,
 }
 
 fn pw_arg(password: Option<&str>) -> String {
@@ -144,22 +145,101 @@ fn classify(code: Option<i32>, stdout: &str, stderr: &str) -> Probe {
     })
 }
 
+/// 运行一个 7z 子进程并收集输出；`cancel` 置位时立即结束子进程（返回 `None`）。
+/// 之前用 `Command::output()` 会一直阻塞到 7z 结束，大包测密码时点「停止」毫无反应。
+fn run_cancellable(mut cmd: Command, cancel: Option<&AtomicBool>) -> Result<Option<(Option<i32>, String, String)>, String> {
+    let mut child = cmd
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("无法启动 7z：{e}"))?;
+    let mut so = child.stdout.take();
+    let mut se = child.stderr.take();
+    let t_out = std::thread::spawn(move || {
+        let mut b = Vec::new();
+        if let Some(s) = so.as_mut() {
+            let _ = s.read_to_end(&mut b);
+        }
+        b
+    });
+    let t_err = std::thread::spawn(move || {
+        let mut b = Vec::new();
+        if let Some(s) = se.as_mut() {
+            let _ = s.read_to_end(&mut b);
+        }
+        b
+    });
+    let status = loop {
+        if cancel.map(|c| c.load(Ordering::SeqCst)).unwrap_or(false) {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = t_out.join();
+            let _ = t_err.join();
+            return Ok(None);
+        }
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(40)),
+            Err(e) => return Err(e.to_string()),
+        }
+    };
+    let out = t_out.join().unwrap_or_default();
+    let err = t_err.join().unwrap_or_default();
+    Ok(Some((
+        status.code(),
+        String::from_utf8_lossy(&out).into_owned(),
+        String::from_utf8_lossy(&err).into_owned(),
+    )))
+}
+
 /// 用 `7z t` 测试压缩包完整性/密码。
 pub fn test(exe: &Path, archive: &Path, password: Option<&str>) -> Probe {
-    let out = command(exe)
-        .args(["t", "-y", "-sccUTF-8", "-bd"])
-        .arg(pw_arg(password))
-        .arg("--")
-        .arg(archive)
-        .output();
-    match out {
-        Ok(o) => classify(
-            o.status.code(),
-            &String::from_utf8_lossy(&o.stdout),
-            &String::from_utf8_lossy(&o.stderr),
-        ),
-        Err(e) => Probe::Error(format!("无法启动 7z：{e}")),
+    test_with(exe, archive, password, None, None)
+}
+
+/// 用 `7z t` 测试密码，可只测试包内单个条目（`entry`，来自 `7z l` 的路径），并支持取消。
+///
+/// 只测一个小条目可以避免「为了验证密码把整个大包完整解压一遍、随后真正解压时再解一遍」。
+/// 单条目测试同样会校验 CRC，因此 ZipCrypto 的 1/256 误判也会被识破。
+pub fn test_with(exe: &Path, archive: &Path, password: Option<&str>, entry: Option<&str>, cancel: Option<&AtomicBool>) -> Probe {
+    let mut cmd = command(exe);
+    cmd.args(["t", "-y", "-sccUTF-8", "-bd"]);
+    if entry.is_some() {
+        // -spd：关闭通配符匹配，按字面路径匹配条目
+        cmd.arg("-spd");
     }
+    cmd.arg(pw_arg(password)).arg("--").arg(archive);
+    if let Some(e) = entry {
+        cmd.arg(e);
+    }
+    match run_cancellable(cmd, cancel) {
+        Ok(None) => Probe::Cancelled,
+        Ok(Some((code, stdout, stderr))) => {
+            let probe = classify(code, &stdout, &stderr);
+            if probe == Probe::Ok && entry.is_some() && nothing_tested(&stdout) {
+                // 条目路径没匹配上（不应发生），退回整包测试，保证结论可靠
+                return test_with(exe, archive, password, None, cancel);
+            }
+            probe
+        }
+        Err(e) => Probe::Error(e),
+    }
+}
+
+fn nothing_tested(stdout: &str) -> bool {
+    let low = stdout.to_lowercase();
+    if low.contains("no files to process") {
+        return true;
+    }
+    // 只测单个条目时，输出里会有 "Size: N"（单文件）或 "Files: N"；明确为 0 视为没测到
+    low.lines().map(str::trim).any(|l| l == "files: 0")
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ListEntry {
+    pub path: String,
+    pub size: u64,
+    pub encrypted: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -167,6 +247,25 @@ pub struct Listing {
     pub paths: Vec<String>,
     pub total_size: u64,
     pub any_encrypted: bool,
+    /// 7z 报告的格式，如 "7z" / "zip" / "Rar5"
+    pub kind: String,
+    /// 文件条目（不含目录），按包内顺序
+    pub files: Vec<ListEntry>,
+}
+
+impl Listing {
+    /// 选一个「测密码最便宜」的条目：优先加密条目；7z（常为固实压缩）取包内第一个，
+    /// 其它格式取体积最小的。
+    pub fn probe_entry(&self) -> Option<String> {
+        let enc: Vec<&ListEntry> = self.files.iter().filter(|f| f.encrypted).collect();
+        let pool: Vec<&ListEntry> = if enc.is_empty() { self.files.iter().collect() } else { enc };
+        let pick = if self.kind.eq_ignore_ascii_case("7z") {
+            pool.first().copied()
+        } else {
+            pool.iter().min_by_key(|f| f.size).copied()
+        };
+        pick.map(|f| f.path.clone()).filter(|p| !p.is_empty() && !p.contains('*') && !p.contains('?'))
+    }
 }
 
 /// `7z l -slt` 列出条目路径与解压后总体积。
@@ -182,52 +281,64 @@ pub fn list(exe: &Path, archive: &Path, password: Option<&str>) -> Option<Listin
         return None;
     }
     let text = String::from_utf8_lossy(&out.stdout);
+    Some(parse_listing(&text))
+}
+
+/// 解析 `7z l -slt` 的输出。
+pub fn parse_listing(text: &str) -> Listing {
     let mut listing = Listing::default();
-    // 条目部分在 "----------" 分隔线之后
-    let body = match text.find("\n----------") {
-        Some(i) => &text[i..],
-        None => &text[..],
+    // 条目部分在 "----------" 分隔线之后；之前是压缩包本身的信息（Type = zip 等）
+    let (head, body) = match text.find("\n----------") {
+        Some(i) => (&text[..i], &text[i..]),
+        None => ("", text),
     };
-    let mut is_folder = false;
-    let mut size: u64 = 0;
-    let mut path: Option<String> = None;
-    let flush = |listing: &mut Listing, path: &mut Option<String>, size: u64, is_folder: bool| {
-        if let Some(p) = path.take() {
-            if !is_folder {
-                listing.total_size = listing.total_size.saturating_add(size);
+    if let Some(t) = head.lines().rev().find_map(|l| l.trim_end_matches('\r').strip_prefix("Type = ")) {
+        listing.kind = t.trim().to_string();
+    }
+    #[derive(Default)]
+    struct Cur {
+        path: Option<String>,
+        size: u64,
+        is_folder: bool,
+        encrypted: bool,
+    }
+    let flush = |listing: &mut Listing, cur: &mut Cur| {
+        if let Some(p) = cur.path.take() {
+            if !cur.is_folder {
+                listing.total_size = listing.total_size.saturating_add(cur.size);
+                listing.files.push(ListEntry { path: p.clone(), size: cur.size, encrypted: cur.encrypted });
             }
             listing.paths.push(p);
         }
+        *cur = Cur::default();
     };
+    let mut cur = Cur::default();
     for line in body.lines() {
         let line = line.trim_end_matches('\r');
         if line.is_empty() {
-            flush(&mut listing, &mut path, size, is_folder);
-            is_folder = false;
-            size = 0;
+            flush(&mut listing, &mut cur);
             continue;
         }
         if let Some(v) = line.strip_prefix("Path = ") {
-            flush(&mut listing, &mut path, size, is_folder);
-            is_folder = false;
-            size = 0;
-            path = Some(v.to_string());
+            flush(&mut listing, &mut cur);
+            cur.path = Some(v.to_string());
         } else if let Some(v) = line.strip_prefix("Size = ") {
-            size = v.trim().parse().unwrap_or(0);
+            cur.size = v.trim().parse().unwrap_or(0);
         } else if let Some(v) = line.strip_prefix("Encrypted = ") {
             if v.trim() == "+" {
                 listing.any_encrypted = true;
+                cur.encrypted = true;
             }
         } else if let Some(v) = line.strip_prefix("Folder = ") {
-            is_folder = v.trim() == "+";
+            cur.is_folder = v.trim() == "+";
         } else if let Some(v) = line.strip_prefix("Attributes = ") {
             if v.starts_with('D') {
-                is_folder = true;
+                cur.is_folder = true;
             }
         }
     }
-    flush(&mut listing, &mut path, size, is_folder);
-    Some(listing)
+    flush(&mut listing, &mut cur);
+    listing
 }
 
 /// 条目路径是否试图逃逸出目标目录（绝对路径 / 盘符 / `..`）。
@@ -327,6 +438,7 @@ pub fn extract(
         Probe::WrongPassword => Err("密码错误".into()),
         Probe::NotArchive => Err("不是可识别的压缩包".into()),
         Probe::Error(m) => Err(m),
+        Probe::Cancelled => Err("已取消".into()),
     }
 }
 
@@ -357,5 +469,36 @@ pub fn create(
             String::from_utf8_lossy(&out.stdout),
             String::from_utf8_lossy(&out.stderr)
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SLT: &str = "7-Zip 25\n\nListing archive: a.zip\n\n--\nPath = a.zip\nType = zip\nPhysical Size = 100\n\n----------\nPath = dir\nFolder = +\nSize = 0\nEncrypted = -\n\nPath = dir\\big.mp4\nFolder = -\nSize = 5000\nEncrypted = +\n\nPath = small.txt\nFolder = -\nSize = 12\nEncrypted = +\n\nPath = plain.txt\nFolder = -\nSize = 1\nEncrypted = -\n";
+
+    #[test]
+    fn parse_listing_collects_files_kind_and_sizes() {
+        let l = parse_listing(SLT);
+        assert_eq!(l.kind, "zip");
+        assert!(l.any_encrypted);
+        assert_eq!(l.paths.len(), 4);
+        assert_eq!(l.files.len(), 3);
+        assert_eq!(l.total_size, 5013);
+        // 非 7z：取最小的加密条目
+        assert_eq!(l.probe_entry().as_deref(), Some("small.txt"));
+    }
+
+    #[test]
+    fn probe_entry_for_7z_takes_first_encrypted() {
+        let l = parse_listing(&SLT.replace("Type = zip", "Type = 7z"));
+        assert_eq!(l.probe_entry().as_deref(), Some("dir\\big.mp4"));
+    }
+
+    #[test]
+    fn nothing_tested_detects_empty_match() {
+        assert!(nothing_tested("No files to process\nEverything is Ok\n\nFiles: 0\nSize: 0\n"));
+        assert!(!nothing_tested("Everything is Ok\n\nSize:       26\nCompressed: 300\n"));
     }
 }

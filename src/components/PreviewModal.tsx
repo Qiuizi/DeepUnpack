@@ -14,7 +14,8 @@ export function RenameInline({
   tone = "auto",
 }: {
   file: FileEntry;
-  onDone: (newPath: string, newName: string) => void;
+  /** 改名完成（或被撤销）后回调：fromPath 是列表里当前的路径 */
+  onDone: (fromPath: string, newPath: string, newName: string) => void;
   onCancel: () => void;
   className?: string;
   tone?: "auto" | "dark";
@@ -22,6 +23,8 @@ export function RenameInline({
   const toast = useToast();
   const [v, setV] = useState(file.name);
   const ref = useRef<HTMLInputElement>(null);
+  // Enter 提交后输入框随即卸载/失焦，防止 onBlur 再提交一次（会对旧路径重复改名而报错）
+  const committed = useRef(false);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -30,23 +33,35 @@ export function RenameInline({
     el.setSelectionRange(0, dot > 0 ? dot : file.name.length);
   }, [file.name]);
   const commit = async () => {
+    if (committed.current) return;
+    committed.current = true;
     const name = v.trim();
     if (!name || name === file.name) return onCancel();
+    const from = file.path;
+    const oldName = file.name;
     try {
-      const r = await api.renameOne(file.path, name);
-      const to = r.ops[0]?.to ?? file.path;
-      onDone(to, name);
+      const r = await api.renameOne(from, name);
+      const to = r.ops[0]?.to ?? from;
+      onDone(from, to, name);
       toast({
         kind: "success",
         text: `已改名为 ${name}`,
         action: {
           label: "撤销",
           run: () => {
-            api.undoLast().then(() => onDone(file.path, file.name));
+            // 撤销后要把列表里「新路径」那一项改回旧路径（之前误用旧路径去匹配，列表不会恢复）
+            api
+              .undoLast()
+              .then((u) => {
+                if (u.failed.length) toast({ kind: "error", text: `撤销失败：${u.failed[0]}` });
+                else onDone(to, from, oldName);
+              })
+              .catch((e) => toast({ kind: "error", text: errText(e) }));
           },
         },
       });
     } catch (e) {
+      committed.current = false;
       toast({ kind: "error", text: errText(e) });
     }
   };
@@ -59,7 +74,10 @@ export function RenameInline({
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.key === "Enter") commit();
-        if (e.key === "Escape") onCancel();
+        if (e.key === "Escape") {
+          committed.current = true;
+          onCancel();
+        }
       }}
       onBlur={commit}
       className={cx(
@@ -193,11 +211,15 @@ export function PreviewModal({
     );
   }
 
+  // 点空白处关闭。双击卡片时第一下已打开灯箱，第二下（detail≥2）会落在遮罩上，不能把刚打开的灯箱关掉
+  const closeOnBackdrop = (e: React.MouseEvent) => {
+    if (e.target === e.currentTarget && e.detail < 2) onClose();
+  };
   const btn = "du-ease flex h-8 items-center gap-1.5 rounded-[8px] px-2.5 text-[12.5px] text-white/75 hover:bg-white/10 hover:text-white";
   const nav = "du-ease absolute top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/10 bg-white/10 text-white/85 backdrop-blur-md hover:bg-white/20";
 
   return (
-    <div className="du-fade-in fixed inset-0 z-40 flex flex-col bg-[oklch(0.1_0_0/0.82)] backdrop-blur-[24px]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="du-fade-in fixed inset-0 z-40 flex flex-col bg-[oklch(0.1_0_0/0.82)] backdrop-blur-[24px]" onMouseDown={closeOnBackdrop}>
       <div className="flex shrink-0 justify-center px-4 pt-3">
         <div className="flex w-full max-w-[1100px] items-center gap-2 rounded-[12px] border border-white/10 bg-white/[0.07] py-1.5 pr-1.5 pl-4 backdrop-blur-xl">
           <div className="min-w-0 flex-1">
@@ -207,8 +229,8 @@ export function PreviewModal({
                   tone="dark"
                   file={file}
                   onCancel={() => setRenaming(false)}
-                  onDone={(p, n) => {
-                    onRenamed(file.path, p, n);
+                  onDone={(from, p, n) => {
+                    onRenamed(from, p, n);
                     setRenaming(false);
                   }}
                 />
@@ -257,7 +279,7 @@ export function PreviewModal({
           </button>
         </div>
       </div>
-      <div className="relative flex min-h-0 flex-1 items-center justify-center px-20 pt-6 pb-10" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="relative flex min-h-0 flex-1 items-center justify-center px-20 pt-6 pb-10" onMouseDown={closeOnBackdrop}>
         {body}
         {index > 0 && (
           <button onClick={() => setIndex(index - 1)} className={cx(nav, "left-5")} aria-label="上一个">

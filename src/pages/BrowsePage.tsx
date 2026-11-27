@@ -103,6 +103,13 @@ export default function BrowsePage({
     setLimit(PAGE);
   }, [load]);
 
+  // 从其它页面（批量重命名 / 解到底）切回来时自动刷新，避免显示已被改名或移走的旧文件
+  const wasActive = useRef(active);
+  useEffect(() => {
+    if (active && !wasActive.current) load();
+    wasActive.current = active;
+  }, [active, load]);
+
   useEffect(() => onSelectionChange?.(selected.size), [selected, onSelectionChange]);
 
   const counts = useMemo(() => {
@@ -395,7 +402,7 @@ export default function BrowsePage({
                   </div>
                   <div className="px-0.5 pt-2">
                     {renaming === f.path ? (
-                      <RenameInline file={f} onCancel={() => setRenaming(null)} onDone={(p, n) => (applyRename(f.path, p, n), setRenaming(null))} />
+                      <RenameInline file={f} onCancel={() => setRenaming(null)} onDone={(from, p, n) => (applyRename(from, p, n), setRenaming(null))} />
                     ) : (
                       <div className="flex items-center gap-1">
                         <div className={cx("min-w-0 flex-1 truncate text-[12.5px] font-medium", sel ? "text-accent" : "text-ink")} title={f.name}>
@@ -433,7 +440,7 @@ export default function BrowsePage({
               return (
                 <div
                   key={f.path}
-                  onClick={(e) => (e.shiftKey || e.ctrlKey || e.metaKey ? toggle(i, e.shiftKey) : (setAnchor(i), setPreview(i)))}
+                  onClick={(e) => (e.shiftKey || e.ctrlKey || e.metaKey || selCount > 0 ? toggle(i, e.shiftKey) : (setAnchor(i), setPreview(i)))}
                   className={cx("du-ease group flex h-[38px] cursor-default items-center gap-3 border-b border-hairline px-3 last:border-0", sel ? "bg-accent-soft" : "hover:bg-canvas")}
                 >
                   <Checkbox checked={sel} onChange={(_, e) => toggle(i, e.shiftKey)} />
@@ -448,7 +455,7 @@ export default function BrowsePage({
                   </div>
                   <div className="min-w-0 flex-1">
                     {renaming === f.path ? (
-                      <RenameInline file={f} className="max-w-md" onCancel={() => setRenaming(null)} onDone={(p, n) => (applyRename(f.path, p, n), setRenaming(null))} />
+                      <RenameInline file={f} className="max-w-md" onCancel={() => setRenaming(null)} onDone={(from, p, n) => (applyRename(from, p, n), setRenaming(null))} />
                     ) : (
                       <div className="truncate text-[13px] text-ink">{f.name}</div>
                     )}
