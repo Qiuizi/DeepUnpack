@@ -20,6 +20,8 @@
         "minWidth": 960,
         "minHeight": 640,
         "center": true,
+        "decorations": false,
+        "shadow": true,
         "dragDropEnabled": true
       }
     ],
@@ -27,13 +29,19 @@
       "csp": null,
       "assetProtocol": {
         "enable": true,
-        "scope": ["**", "**/*", "$TEMP/**"]
+        "scope": [
+          "**",
+          "**/*",
+          "$TEMP/**"
+        ]
       }
     }
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
+    "targets": [
+      "nsis"
+    ],
     "shortDescription": "多层嵌套加密压缩包一键解到底",
     "longDescription": "DeepUnpack 解到底：多层嵌套、带密码、伪装后缀的压缩包一键递归解到底；文件分类筛选与预览；批量重命名与一键撤销。",
     "icon": [

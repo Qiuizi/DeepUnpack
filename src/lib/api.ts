@@ -1,4 +1,6 @@
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { isDemo } from "./env";
+import { demoFileSrc, demoInvoke } from "./demo";
 import type {
   BatchResult,
   DeleteResult,
@@ -18,33 +20,47 @@ import type {
   UndoResult,
 } from "./types";
 
+/** 桌面端走 Tauri invoke；仅浏览器演示模式（?demo=）走本地模拟数据。 */
+async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  if (isDemo) return demoInvoke(cmd, args ?? {}) as Promise<T>;
+  return invoke<T>(cmd, args);
+}
+
 export const api = {
-  getSettings: () => invoke<Settings>("get_settings"),
-  saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
-  detectTools: () => invoke<Tools>("detect_tools"),
-  expandInputs: (paths: string[]) => invoke<{ items: InputItem[]; skipped: string[] }>("expand_inputs", { paths }),
+  getSettings: () => call<Settings>("get_settings"),
+  saveSettings: (settings: Settings) => call<void>("save_settings", { settings }),
+  detectTools: () => call<Tools>("detect_tools"),
+  expandInputs: (paths: string[]) => call<{ items: InputItem[]; skipped: string[] }>("expand_inputs", { paths }),
   extractJob: (jobId: string, source: string, options: ExtractOptions, passwords: string[]) =>
-    invoke<ExtractReport>("extract_job", { jobId, source, options, passwords }),
+    call<ExtractReport>("extract_job", { jobId, source, options, passwords }),
   retryJob: (jobId: string, source: string, outputDir: string, items: FailedItem[], options: ExtractOptions, passwords: string[]) =>
-    invoke<ExtractReport>("retry_job", { jobId, source, outputDir, items, options, passwords }),
-  cancelExtract: () => invoke<void>("cancel_extract"),
-  listPasswords: () => invoke<PasswordEntry[]>("list_passwords"),
-  addPasswords: (text: string) => invoke<number>("add_passwords", { text }),
-  removePassword: (password: string) => invoke<void>("remove_password", { password }),
-  scanDir: (path: string, recursive: boolean) => invoke<ScanResult>("scan_dir", { path, recursive }),
-  readText: (path: string) => invoke<TextPreview>("read_text_preview", { path }),
-  videoThumb: (path: string) => invoke<string | null>("video_thumbnail", { path }),
-  reveal: (path: string) => invoke<void>("reveal_path", { path }),
-  open: (path: string) => invoke<void>("open_path", { path }),
-  previewRename: (paths: string[], rules: RenameRules) => invoke<PreviewItem[]>("preview_rename", { paths, rules }),
-  executeRename: (paths: string[], rules: RenameRules) => invoke<RenameResult>("execute_rename", { paths, rules }),
-  renameOne: (path: string, newName: string) => invoke<RenameResult>("rename_one", { path, newName }),
-  lastUndo: () => invoke<JournalEntry | null>("last_undo"),
-  undoLast: () => invoke<UndoResult>("undo_last"),
-  moveFiles: (paths: string[], dest: string) => invoke<BatchResult>("move_files", { paths, dest }),
-  organizeByType: (paths: string[], base: string) => invoke<BatchResult>("organize_by_type", { paths, base }),
-  deleteFiles: (paths: string[], permanent: boolean) => invoke<DeleteResult>("delete_files", { paths, permanent }),
+    call<ExtractReport>("retry_job", { jobId, source, outputDir, items, options, passwords }),
+  cancelExtract: () => call<void>("cancel_extract"),
+  listPasswords: () => call<PasswordEntry[]>("list_passwords"),
+  addPasswords: (text: string) => call<number>("add_passwords", { text }),
+  removePassword: (password: string) => call<void>("remove_password", { password }),
+  scanDir: (path: string, recursive: boolean) => call<ScanResult>("scan_dir", { path, recursive }),
+  readText: (path: string) => call<TextPreview>("read_text_preview", { path }),
+  videoThumb: (path: string) => call<string | null>("video_thumbnail", { path }),
+  reveal: (path: string) => call<void>("reveal_path", { path }),
+  open: (path: string) => call<void>("open_path", { path }),
+  previewRename: (paths: string[], rules: RenameRules) => call<PreviewItem[]>("preview_rename", { paths, rules }),
+  executeRename: (paths: string[], rules: RenameRules) => call<RenameResult>("execute_rename", { paths, rules }),
+  renameOne: (path: string, newName: string) => call<RenameResult>("rename_one", { path, newName }),
+  lastUndo: () => call<JournalEntry | null>("last_undo"),
+  undoLast: () => call<UndoResult>("undo_last"),
+  moveFiles: (paths: string[], dest: string) => call<BatchResult>("move_files", { paths, dest }),
+  organizeByType: (paths: string[], base: string) => call<BatchResult>("organize_by_type", { paths, base }),
+  deleteFiles: (paths: string[], permanent: boolean) => call<DeleteResult>("delete_files", { paths, permanent }),
 };
+
+/** 本地文件 → 可在 WebView 中加载的 URL。 */
+export function fileSrc(path: string): string {
+  if (isDemo) return demoFileSrc(path);
+  return convertFileSrc(path);
+}
+
+export const REPO_URL = "https://github.com/Qiuizi/DeepUnpack";
 
 export function errText(e: unknown): string {
   if (typeof e === "string") return e;

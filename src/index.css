@@ -1,8 +1,102 @@
 @import "tailwindcss";
 
-@theme {
-  --font-sans: "Inter", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, "Microsoft YaHei UI", monospace;
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ---------------- 语义设计令牌（OKLCH） ---------------- */
+:root {
+  /* 背景与表面层（严格 3 层） */
+  --bg-canvas: oklch(0.975 0.002 255);
+  --bg-surface: oklch(1 0 0);
+  --bg-subtle: oklch(0.952 0.004 255);
+  --bg-hover: oklch(0.935 0.005 255);
+  --seg-on: oklch(1 0 0);
+
+  /* 毛玻璃（仅顶栏 / 悬浮批量栏 / 灯箱控制条） */
+  --glass-bg: oklch(0.985 0.002 255 / 78%);
+  --glass-border: oklch(0 0 0 / 7%);
+
+  /* 发丝线与文字 */
+  --border-hairline: oklch(0 0 0 / 8%);
+  --border-strong: oklch(0 0 0 / 15%);
+  --ink-primary: oklch(0.18 0.006 255);
+  --ink-secondary: oklch(0.46 0.008 255);
+  --ink-tertiary: oklch(0.62 0.008 255);
+
+  /* 单一主强调色（Apple System Blue） */
+  --accent: oklch(0.56 0.21 258);
+  --accent-hover: oklch(0.51 0.21 258);
+  --accent-soft: oklch(0.56 0.21 258 / 10%);
+
+  /* 语义状态色 */
+  --ok: oklch(0.55 0.16 152);
+  --ok-soft: oklch(0.55 0.16 152 / 11%);
+  --warn: oklch(0.62 0.16 72);
+  --warn-soft: oklch(0.62 0.16 72 / 13%);
+  --danger: oklch(0.57 0.21 25);
+  --danger-soft: oklch(0.57 0.21 25 / 10%);
+
+  --shadow-pop: 0 1px 2px oklch(0 0 0 / 5%), 0 10px 28px oklch(0 0 0 / 8%);
+  --shadow-seg: 0 1px 2px oklch(0 0 0 / 8%), 0 0 0 0.5px oklch(0 0 0 / 6%);
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.dark {
+  --bg-canvas: oklch(0.165 0.004 255);
+  --bg-surface: oklch(0.205 0.005 255);
+  --bg-subtle: oklch(0.245 0.006 255);
+  --bg-hover: oklch(0.285 0.006 255);
+  --seg-on: oklch(0.36 0.006 255);
+
+  --glass-bg: oklch(0.19 0.005 255 / 76%);
+  --glass-border: oklch(1 0 0 / 10%);
+
+  --border-hairline: oklch(1 0 0 / 9%);
+  --border-strong: oklch(1 0 0 / 17%);
+  --ink-primary: oklch(0.95 0.003 255);
+  --ink-secondary: oklch(0.7 0.006 255);
+  --ink-tertiary: oklch(0.52 0.006 255);
+
+  --accent: oklch(0.65 0.19 255);
+  --accent-hover: oklch(0.7 0.19 255);
+  --accent-soft: oklch(0.65 0.19 255 / 16%);
+
+  --ok: oklch(0.68 0.15 152);
+  --ok-soft: oklch(0.68 0.15 152 / 16%);
+  --warn: oklch(0.75 0.15 78);
+  --warn-soft: oklch(0.75 0.15 78 / 16%);
+  --danger: oklch(0.66 0.19 25);
+  --danger-soft: oklch(0.66 0.19 25 / 16%);
+
+  /* 暗色不用浓阴影，改用发丝线 + 顶部玻璃高光 */
+  --shadow-pop: inset 0 1px 0 oklch(1 0 0 / 6%), 0 12px 32px oklch(0 0 0 / 40%);
+  --shadow-seg: inset 0 1px 0 oklch(1 0 0 / 8%), 0 1px 2px oklch(0 0 0 / 30%);
+}
+
+/* 令牌映射为 Tailwind 工具类：bg-surface / text-ink-2 / border-hairline / bg-accent … */
+@theme inline {
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-subtle: var(--bg-subtle);
+  --color-hover: var(--bg-hover);
+  --color-seg: var(--seg-on);
+  --color-glass: var(--glass-border);
+  --color-hairline: var(--border-hairline);
+  --color-strong: var(--border-strong);
+  --color-ink: var(--ink-primary);
+  --color-ink-2: var(--ink-secondary);
+  --color-ink-3: var(--ink-tertiary);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  --font-mono: "SF Mono", "JetBrains Mono", "Cascadia Mono", ui-monospace, Consolas, "Microsoft YaHei UI", monospace;
 }
 
 html,
@@ -11,12 +105,24 @@ body,
   height: 100%;
 }
 
+html {
+  color-scheme: light;
+}
+html.dark {
+  color-scheme: dark;
+}
+
 body {
   margin: 0;
-  background: #fafafa;
-  color: #18181b;
+  background: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-size: 13.5px;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
   user-select: none;
+  overflow: hidden;
 }
 
 input,
@@ -26,22 +132,75 @@ pre,
   user-select: text;
 }
 
+::selection {
+  background: var(--accent-soft);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: none;
+}
+
+/* ---------------- 工具类 ---------------- */
+.du-glass {
+  background: var(--glass-bg);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+}
+
+.du-pop {
+  box-shadow: var(--shadow-pop);
+}
+
+.du-seg-shadow {
+  box-shadow: var(--shadow-seg);
+}
+
+.du-ease {
+  transition-property: color, background-color, border-color, outline-color, box-shadow, opacity, transform, translate, scale;
+  transition-duration: 160ms;
+  transition-timing-function: var(--ease);
+}
+
+.du-ease-size {
+  transition-property: height, padding, gap, background-color, border-color, opacity;
+  transition-duration: 260ms;
+  transition-timing-function: var(--ease);
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 滚动条 */
 ::-webkit-scrollbar {
   width: 10px;
   height: 10px;
 }
+::-webkit-scrollbar-track {
+  background: transparent;
+}
 ::-webkit-scrollbar-thumb {
-  background: #d4d4d8;
+  background: var(--border-strong);
   border-radius: 999px;
   border: 3px solid transparent;
   background-clip: content-box;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #a1a1aa;
+  background: var(--ink-tertiary);
   border: 3px solid transparent;
   background-clip: content-box;
 }
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
 
+/* ---------------- 动效 ---------------- */
 @keyframes du-fade-in {
   from {
     opacity: 0;
@@ -53,28 +212,56 @@ pre,
   }
 }
 .du-fade-in {
-  animation: du-fade-in 0.16s ease-out;
+  animation: du-fade-in 160ms var(--ease);
 }
 
-@keyframes du-stripes {
+@keyframes du-sheet-in {
   from {
-    background-position: 0 0;
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
   }
   to {
-    background-position: 24px 0;
+    opacity: 1;
+    transform: none;
+  }
+}
+.du-sheet-in {
+  animation: du-sheet-in 200ms var(--ease);
+}
+
+@keyframes du-rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.du-rise {
+  animation: du-rise 220ms var(--ease);
+}
+
+@keyframes du-indeterminate {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
   }
 }
 .du-indeterminate {
-  background-image: linear-gradient(
-    45deg,
-    rgba(255, 255, 255, 0.35) 25%,
-    transparent 25%,
-    transparent 50%,
-    rgba(255, 255, 255, 0.35) 50%,
-    rgba(255, 255, 255, 0.35) 75%,
-    transparent 75%,
-    transparent
-  );
-  background-size: 24px 24px;
-  animation: du-stripes 0.8s linear infinite;
+  width: 40%;
+  animation: du-indeterminate 1.2s var(--ease) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

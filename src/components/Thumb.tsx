@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { convertFileSrc } from "@tauri-apps/api/core";
-import { Archive, File, FileText, Film, Image as ImageIcon, Music } from "lucide-react";
-import { api } from "../lib/api";
+import { Archive, File, FileText, Film, Image as ImageIcon, Music, Play } from "lucide-react";
+import { api, fileSrc } from "../lib/api";
 import type { FileEntry, FileKind } from "../lib/types";
 
 export const KIND_ICON: Record<FileKind, typeof File> = {
@@ -53,18 +52,18 @@ export function Thumb({ file, size = "md" }: { file: FileEntry; size?: "sm" | "m
   useEffect(() => {
     if (!seen) return;
     if (file.kind === "image" && file.ext !== "heic" && file.ext !== "tif" && file.ext !== "tiff") {
-      setSrc(convertFileSrc(file.path));
+      setSrc(fileSrc(file.path));
     } else if (file.kind === "video") {
       if (cache.has(file.path)) {
         const c = cache.get(file.path);
-        setSrc(c ? convertFileSrc(c) : null);
+        setSrc(c ? fileSrc(c) : null);
         return;
       }
       let alive = true;
       schedule(async () => {
         const p = await api.videoThumb(file.path).catch(() => null);
         cache.set(file.path, p);
-        if (alive) setSrc(p ? convertFileSrc(p) : null);
+        if (alive) setSrc(p ? fileSrc(p) : null);
       });
       return () => {
         alive = false;
@@ -73,19 +72,20 @@ export function Thumb({ file, size = "md" }: { file: FileEntry; size?: "sm" | "m
   }, [seen, file.path, file.kind, file.ext]);
 
   const Icon = KIND_ICON[file.kind];
+  const hasImg = !!src && !broken;
   return (
-    <div ref={ref} className="relative flex h-full w-full items-center justify-center overflow-hidden bg-zinc-100">
-      {src && !broken ? (
-        <img src={src} loading="lazy" decoding="async" onError={() => setBroken(true)} className="h-full w-full object-cover" draggable={false} />
+    <div ref={ref} className="relative flex h-full w-full items-center justify-center overflow-hidden bg-subtle">
+      {hasImg ? (
+        <img src={src!} loading="lazy" decoding="async" onError={() => setBroken(true)} className="h-full w-full object-cover" draggable={false} />
       ) : (
-        <div className="flex flex-col items-center gap-1 text-zinc-400">
-          <Icon size={size === "sm" ? 16 : 28} strokeWidth={1.6} />
-          {size === "md" && file.ext && <span className="text-[10px] font-medium tracking-wide uppercase">{file.ext}</span>}
+        <div className="flex flex-col items-center gap-1.5 text-ink-3">
+          <Icon size={size === "sm" ? 15 : 30} strokeWidth={1.5} />
+          {size === "md" && file.ext && <span className="text-[10px] font-semibold tracking-[0.06em] uppercase">{file.ext}</span>}
         </div>
       )}
-      {file.kind === "video" && src && !broken && size === "md" && (
-        <div className="absolute right-1.5 bottom-1.5 rounded bg-black/60 px-1 py-0.5 text-[10px] text-white">
-          <Film size={10} />
+      {file.kind === "video" && hasImg && size === "md" && (
+        <div className="absolute right-2 bottom-2 flex h-6 w-6 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-sm">
+          <Play size={11} fill="currentColor" strokeWidth={0} className="ml-px" />
         </div>
       )}
     </div>

@@ -2,12 +2,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api, errText } from "./api";
 import { uid } from "./format";
+import { isDemo, isTauri } from "./env";
+import { demoJobs } from "./demo";
 import type { ExtractEvent, ExtractOptions, ExtractReport, Job } from "./types";
 
 const MAX_LOGS = 400;
 
 export function useJobs(options: ExtractOptions, sessionPasswords: string[], toast: (t: { kind: "info" | "success" | "error"; text: string }) => void) {
-  const [jobs, setJobs] = useState<Job[]>([]);
+  const [jobs, setJobs] = useState<Job[]>(() => (isDemo ? demoJobs() : []));
   const [running, setRunning] = useState(false);
   const jobsRef = useRef(jobs);
   jobsRef.current = jobs;
@@ -22,6 +24,7 @@ export function useJobs(options: ExtractOptions, sessionPasswords: string[], toa
   }, []);
 
   useEffect(() => {
+    if (!isTauri) return;
     const un = listen<ExtractEvent>("extract://event", ({ payload: e }) => {
       if (e.kind === "progress") {
         patch(e.jobId, () => ({ percent: e.percent ?? 0, depth: e.depth, current: e.current }));

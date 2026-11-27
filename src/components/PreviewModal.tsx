@@ -1,13 +1,24 @@
 import { useEffect, useRef, useState } from "react";
-import { convertFileSrc } from "@tauri-apps/api/core";
 import { ChevronLeft, ChevronRight, Copy, ExternalLink, FolderSearch, Minus, Pencil, Plus, X } from "lucide-react";
-import { api, errText } from "../lib/api";
+import { api, errText, fileSrc } from "../lib/api";
 import { cx, formatBytes, formatTime } from "../lib/format";
 import type { FileEntry, TextPreview } from "../lib/types";
 import { KIND_ICON } from "./Thumb";
 import { useToast } from "./ui";
 
-export function RenameInline({ file, onDone, onCancel, className }: { file: FileEntry; onDone: (newPath: string, newName: string) => void; onCancel: () => void; className?: string }) {
+export function RenameInline({
+  file,
+  onDone,
+  onCancel,
+  className,
+  tone = "auto",
+}: {
+  file: FileEntry;
+  onDone: (newPath: string, newName: string) => void;
+  onCancel: () => void;
+  className?: string;
+  tone?: "auto" | "dark";
+}) {
   const toast = useToast();
   const [v, setV] = useState(file.name);
   const ref = useRef<HTMLInputElement>(null);
@@ -51,11 +62,16 @@ export function RenameInline({ file, onDone, onCancel, className }: { file: File
         if (e.key === "Escape") onCancel();
       }}
       onBlur={commit}
-      className={cx("h-7 w-full rounded-md border border-zinc-400 bg-white px-2 text-[13px] text-zinc-900 outline-none ring-3 ring-zinc-900/5", className)}
+      className={cx(
+        "h-7 w-full rounded-[6px] border px-2 text-[13px] outline-none",
+        tone === "dark" ? "border-white/25 bg-white/10 text-white ring-3 ring-white/10" : "border-accent bg-surface text-ink ring-3 ring-accent-soft",
+        className,
+      )}
     />
   );
 }
 
+/** Quick Look 风格预览灯箱 */
 export function PreviewModal({
   files,
   index,
@@ -92,25 +108,30 @@ export function PreviewModal({
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if (renaming) return;
-      if (e.key === "Escape") onClose();
-      else if (e.key === "ArrowLeft" && index > 0) setIndex(index - 1);
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (e.key === " " && (tag === "VIDEO" || tag === "AUDIO" || tag === "INPUT")) return;
+      if (e.key === "Escape" || e.key === " ") {
+        e.preventDefault();
+        onClose();
+      } else if (e.key === "ArrowLeft" && index > 0) setIndex(index - 1);
       else if (e.key === "ArrowRight" && index < files.length - 1) setIndex(index + 1);
       else if (e.key === "+" || e.key === "=") setScale((s) => Math.min(8, s * 1.25));
       else if (e.key === "-") setScale((s) => Math.max(0.2, s / 1.25));
       else if (e.key === "0") {
         setScale(1);
         setOffset({ x: 0, y: 0 });
-      } else if (e.key === "F2") setRenaming(true);
+      } else if (e.key === "F2") {
+        e.preventDefault();
+        setRenaming(true);
+      }
     };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
   }, [index, files.length, onClose, setIndex, renaming]);
 
   if (!file) return null;
-  const src = convertFileSrc(file.path);
+  const src = fileSrc(file.path);
   const Icon = KIND_ICON[file.kind];
-  const isText = !!text || !!textErr;
-  const dark = !isText;
 
   let body: React.ReactNode;
   if (file.kind === "image") {
@@ -134,120 +155,118 @@ export function PreviewModal({
         <img
           src={src}
           draggable={false}
-          className={cx("max-h-full max-w-full object-contain transition-transform duration-75", scale > 1 ? "cursor-grab" : "cursor-zoom-in")}
+          className={cx("max-h-full max-w-full rounded-[6px] object-contain shadow-[0_20px_60px_oklch(0_0_0/0.5)] transition-transform duration-75", scale > 1 ? "cursor-grab" : "cursor-zoom-in")}
           style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})` }}
         />
       </div>
     );
   } else if (file.kind === "video") {
-    body = <video key={file.path} src={src} controls autoPlay className="max-h-full max-w-full rounded-lg bg-black" />;
+    body = <video key={file.path} src={src} controls autoPlay className="max-h-full max-w-full rounded-[8px] bg-black shadow-[0_20px_60px_oklch(0_0_0/0.5)]" />;
   } else if (file.kind === "audio") {
     body = (
       <div className="flex flex-col items-center gap-6">
-        <div className="flex h-32 w-32 items-center justify-center rounded-3xl bg-white/10 text-white/70">
-          <Icon size={56} strokeWidth={1.4} />
+        <div className="flex h-36 w-36 items-center justify-center rounded-[28px] border border-white/10 bg-white/[0.06] text-white/70">
+          <Icon size={56} strokeWidth={1.3} />
         </div>
         <audio key={file.path} src={src} controls autoPlay className="w-[420px]" />
       </div>
     );
   } else if (text) {
     body = (
-      <div className="flex h-full w-full flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white">
-        <div className="flex items-center gap-2 border-b border-zinc-100 px-4 py-2 text-xs text-zinc-500">
+      <div className="flex h-full w-full max-w-[920px] flex-col overflow-hidden rounded-[12px] border border-white/10 bg-[oklch(0.17_0.005_255)]">
+        <div className="tnum flex items-center gap-2 border-b border-white/10 px-4 py-2 text-[12px] text-white/50">
           {text.encoding} · {formatBytes(text.size)}
-          {text.truncated && <span className="text-amber-600">· 仅显示前 200 KB</span>}
+          {text.truncated && <span className="text-[var(--warn)]">· 仅显示前 200 KB</span>}
         </div>
-        <pre className="min-h-0 flex-1 overflow-auto p-4 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap text-zinc-800">{text.content}</pre>
+        <pre className="selectable min-h-0 flex-1 overflow-auto p-4 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap text-white/85">{text.content}</pre>
       </div>
     );
   } else {
     body = (
-      <div className={cx("flex flex-col items-center gap-3 text-center", dark ? "text-white/70" : "text-zinc-500")}>
-        <Icon size={56} strokeWidth={1.4} />
-        <div className="text-sm">{textErr ?? "此类型暂不支持内置预览"}</div>
-        <button onClick={() => api.open(file.path)} className="mt-2 rounded-lg bg-white/10 px-3 py-1.5 text-[13px] text-white hover:bg-white/20">
+      <div className="flex flex-col items-center gap-3 text-center text-white/70">
+        <Icon size={56} strokeWidth={1.3} />
+        <div className="text-[13px]">{textErr ?? "此类型暂不支持内置预览"}</div>
+        <button onClick={() => api.open(file.path)} className="du-ease mt-2 h-8 rounded-full bg-white/10 px-4 text-[13px] text-white hover:bg-white/20">
           用默认程序打开
         </button>
       </div>
     );
   }
 
-  const btn = cx("flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px]", dark ? "text-white/80 hover:bg-white/10 hover:text-white" : "text-zinc-600 hover:bg-zinc-100");
+  const btn = "du-ease flex h-8 items-center gap-1.5 rounded-[8px] px-2.5 text-[12.5px] text-white/75 hover:bg-white/10 hover:text-white";
+  const nav = "du-ease absolute top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/10 bg-white/10 text-white/85 backdrop-blur-md hover:bg-white/20";
 
   return (
-    <div className={cx("fixed inset-0 z-40 flex flex-col", dark ? "bg-zinc-950/95" : "bg-zinc-100/95 backdrop-blur")}>
-      <div className="flex h-14 shrink-0 items-center gap-3 px-4">
-        <div className="min-w-0 flex-1">
-          {renaming ? (
-            <div className="max-w-md">
-              <RenameInline
-                file={file}
-                onCancel={() => setRenaming(false)}
-                onDone={(p, n) => {
-                  onRenamed(file.path, p, n);
-                  setRenaming(false);
-                }}
-              />
+    <div className="du-fade-in fixed inset-0 z-40 flex flex-col bg-[oklch(0.1_0_0/0.82)] backdrop-blur-[24px]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="flex shrink-0 justify-center px-4 pt-3">
+        <div className="flex w-full max-w-[1100px] items-center gap-2 rounded-[12px] border border-white/10 bg-white/[0.07] py-1.5 pr-1.5 pl-4 backdrop-blur-xl">
+          <div className="min-w-0 flex-1">
+            {renaming ? (
+              <div className="max-w-md">
+                <RenameInline
+                  tone="dark"
+                  file={file}
+                  onCancel={() => setRenaming(false)}
+                  onDone={(p, n) => {
+                    onRenamed(file.path, p, n);
+                    setRenaming(false);
+                  }}
+                />
+              </div>
+            ) : (
+              <button className="group flex max-w-full items-center gap-1.5 text-left" onClick={() => setRenaming(true)} title="点击改名（F2）">
+                <span className="truncate text-[13.5px] font-semibold text-white">{file.name}</span>
+                <Pencil size={12} strokeWidth={1.75} className="shrink-0 text-white/40 opacity-0 group-hover:opacity-100" />
+              </button>
+            )}
+            <div className="tnum truncate text-[11.5px] text-white/45">
+              {index + 1} / {files.length} · {formatBytes(file.size)} · {formatTime(file.modified)}
+              {file.relDir && ` · ${file.relDir}`}
             </div>
-          ) : (
-            <div className={cx("truncate text-[14px] font-medium", dark ? "text-white" : "text-zinc-900")} title={file.path}>
-              {file.name}
+          </div>
+          {file.kind === "image" && (
+            <div className="flex items-center">
+              <button className={btn} onClick={() => setScale((s) => Math.max(0.2, s / 1.25))} aria-label="缩小">
+                <Minus size={14} />
+              </button>
+              <span className="tnum w-11 text-center text-[12px] text-white/55">{Math.round(scale * 100)}%</span>
+              <button className={btn} onClick={() => setScale((s) => Math.min(8, s * 1.25))} aria-label="放大">
+                <Plus size={14} />
+              </button>
             </div>
           )}
-          <div className={cx("text-xs", dark ? "text-white/50" : "text-zinc-500")}>
-            {index + 1} / {files.length} · {formatBytes(file.size)} · {formatTime(file.modified)}
-            {file.relDir && ` · ${file.relDir}`}
-          </div>
+          <div className="mx-1 h-5 w-px bg-white/10" />
+          <button
+            className={btn}
+            onClick={() => {
+              navigator.clipboard.writeText(file.path);
+              toast({ kind: "success", text: "已复制路径" });
+            }}
+            title="复制路径"
+          >
+            <Copy size={14} strokeWidth={1.75} />
+          </button>
+          <button className={btn} onClick={() => api.reveal(file.path)} title="在资源管理器中显示">
+            <FolderSearch size={14} strokeWidth={1.75} /> 定位
+          </button>
+          <button className={btn} onClick={() => api.open(file.path)} title="用默认程序打开">
+            <ExternalLink size={14} strokeWidth={1.75} />
+          </button>
+          <button className={cx(btn, "px-2")} onClick={onClose} title="关闭（Esc / Space）" aria-label="关闭">
+            <X size={16} strokeWidth={1.75} />
+          </button>
         </div>
-        {file.kind === "image" && (
-          <div className="flex items-center gap-0.5">
-            <button className={btn} onClick={() => setScale((s) => Math.max(0.2, s / 1.25))}>
-              <Minus size={14} />
-            </button>
-            <span className={cx("w-12 text-center text-xs", dark ? "text-white/60" : "")}>{Math.round(scale * 100)}%</span>
-            <button className={btn} onClick={() => setScale((s) => Math.min(8, s * 1.25))}>
-              <Plus size={14} />
-            </button>
-          </div>
-        )}
-        <button className={btn} onClick={() => setRenaming(true)} title="改名（F2）">
-          <Pencil size={14} /> 改名
-        </button>
-        <button
-          className={btn}
-          onClick={() => {
-            navigator.clipboard.writeText(file.path);
-            toast({ kind: "success", text: "已复制路径" });
-          }}
-        >
-          <Copy size={14} /> 复制路径
-        </button>
-        <button className={btn} onClick={() => api.reveal(file.path)}>
-          <FolderSearch size={14} /> 在资源管理器中显示
-        </button>
-        <button className={btn} onClick={() => api.open(file.path)} title="用默认程序打开">
-          <ExternalLink size={14} />
-        </button>
-        <button className={btn} onClick={onClose} title="关闭（Esc）">
-          <X size={16} />
-        </button>
       </div>
-      <div className="relative flex min-h-0 flex-1 items-center justify-center px-16 pb-8">
+      <div className="relative flex min-h-0 flex-1 items-center justify-center px-20 pt-6 pb-10" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
         {body}
         {index > 0 && (
-          <button
-            onClick={() => setIndex(index - 1)}
-            className={cx("absolute top-1/2 left-3 -translate-y-1/2 rounded-full p-2", dark ? "bg-white/10 text-white hover:bg-white/20" : "bg-white text-zinc-700 shadow hover:bg-zinc-50")}
-          >
-            <ChevronLeft size={20} />
+          <button onClick={() => setIndex(index - 1)} className={cx(nav, "left-5")} aria-label="上一个">
+            <ChevronLeft size={20} strokeWidth={1.75} />
           </button>
         )}
         {index < files.length - 1 && (
-          <button
-            onClick={() => setIndex(index + 1)}
-            className={cx("absolute top-1/2 right-3 -translate-y-1/2 rounded-full p-2", dark ? "bg-white/10 text-white hover:bg-white/20" : "bg-white text-zinc-700 shadow hover:bg-zinc-50")}
-          >
-            <ChevronRight size={20} />
+          <button onClick={() => setIndex(index + 1)} className={cx(nav, "right-5")} aria-label="下一个">
+            <ChevronRight size={20} strokeWidth={1.75} />
           </button>
         )}
       </div>

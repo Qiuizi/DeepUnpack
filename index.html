@@ -3,7 +3,20 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
     <title>DeepUnpack · 解到底</title>
+    <script>
+      // 防闪烁：首帧前确定亮/暗主题（system | light | dark）
+      (function () {
+        try {
+          var qs = new URLSearchParams(location.search);
+          var forced = qs.has("demo") ? qs.get("theme") : null;
+          var mode = forced || localStorage.getItem("deepunpack-theme") || "system";
+          var dark = mode === "dark" || (mode !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+          document.documentElement.classList.toggle("dark", dark);
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

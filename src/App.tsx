@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { KeyRound, PackageOpen, Settings2 } from "lucide-react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { Copy, KeyRound, Minus, Monitor, Moon, Settings, Square, Sun, X } from "lucide-react";
+import appIcon from "../app-icon.png";
 import { api, errText } from "./lib/api";
 import { cx } from "./lib/format";
 import { useJobs } from "./lib/useJobs";
+import { demoRenamePaths, demoSessionPasswords, DEMO_ROOT } from "./lib/demo";
+import { demoPage, isDemo, isTauri } from "./lib/env";
+import { useTheme, type ThemeMode } from "./lib/theme";
 import { DEFAULT_OPTIONS, type ExtractOptions, type Tools } from "./lib/types";
-import { useToast } from "./components/ui";
+import { Segmented, useToast } from "./components/ui";
 import { PasswordDialog } from "./components/PasswordDialog";
 import { SettingsDialog } from "./components/SettingsDialog";
 import UnpackPage from "./pages/UnpackPage";
@@ -14,19 +19,60 @@ import RenamePage from "./pages/RenamePage";
 
 export type Tab = "unpack" | "browse" | "rename";
 
-const TABS: { id: Tab; n: number; label: string }[] = [
-  { id: "unpack", n: 1, label: "一键解到底" },
-  { id: "browse", n: 2, label: "筛选与预览" },
-  { id: "rename", n: 3, label: "批量重命名" },
-];
+const THEME_NEXT: Record<ThemeMode, ThemeMode> = { system: "light", light: "dark", dark: "system" };
+const THEME_META: Record<ThemeMode, { icon: typeof Sun; label: string }> = {
+  system: { icon: Monitor, label: "外观：跟随系统" },
+  light: { icon: Sun, label: "外观：浅色" },
+  dark: { icon: Moon, label: "外观：深色" },
+};
+
+function Count({ n, active }: { n: number; active?: boolean }) {
+  if (!n) return null;
+  return (
+    <span className={cx("tnum min-w-[16px] rounded-full px-1 text-center text-[10.5px] leading-[16px] font-semibold", active ? "bg-accent text-white" : "bg-hover text-ink-2")}>
+      {n > 999 ? "999+" : n}
+    </span>
+  );
+}
+
+function WindowControls() {
+  const [max, setMax] = useState(false);
+  useEffect(() => {
+    if (!isTauri) return;
+    const w = getCurrentWindow();
+    w.isMaximized().then(setMax).catch(() => {});
+    const un = w.onResized(() => w.isMaximized().then(setMax).catch(() => {}));
+    return () => {
+      un.then((f) => f());
+    };
+  }, []);
+  if (!isTauri) return null;
+  const w = getCurrentWindow();
+  const base = "du-ease flex h-8 w-10 items-center justify-center rounded-[8px] text-ink-2 hover:bg-hover hover:text-ink";
+  return (
+    <div className="ml-1 flex items-center gap-0.5 border-l border-hairline pl-2">
+      <button className={base} onClick={() => w.minimize()} title="最小化" aria-label="最小化">
+        <Minus size={15} strokeWidth={1.6} />
+      </button>
+      <button className={base} onClick={() => w.toggleMaximize()} title={max ? "还原" : "最大化"} aria-label={max ? "还原" : "最大化"}>
+        {max ? <Copy size={12.5} strokeWidth={1.6} className="-scale-x-100" /> : <Square size={12} strokeWidth={1.6} />}
+      </button>
+      <button className="du-ease flex h-8 w-10 items-center justify-center rounded-[8px] text-ink-2 hover:bg-danger hover:text-white" onClick={() => w.close()} title="关闭" aria-label="关闭">
+        <X size={16} strokeWidth={1.6} />
+      </button>
+    </div>
+  );
+}
 
 export default function App() {
   const toast = useToast();
-  const [tab, setTab] = useState<Tab>("unpack");
+  const [theme, setTheme] = useTheme();
+  const [tab, setTab] = useState<Tab>(demoPage ?? "unpack");
   const [options, setOptions] = useState<ExtractOptions>(DEFAULT_OPTIONS);
-  const [sessionPasswords, setSessionPasswords] = useState<string[]>([]);
-  const [browseRoots, setBrowseRoots] = useState<string[]>([]);
-  const [renamePaths, setRenamePaths] = useState<string[]>([]);
+  const [sessionPasswords, setSessionPasswords] = useState<string[]>(isDemo ? demoSessionPasswords : []);
+  const [browseRoots, setBrowseRoots] = useState<string[]>(isDemo ? [DEMO_ROOT] : []);
+  const [renamePaths, setRenamePaths] = useState<string[]>(isDemo ? demoRenamePaths : []);
+  const [browseSel, setBrowseSel] = useState(0);
   const [showPw, setShowPw] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [tools, setTools] = useState<Tools | null>(null);
@@ -57,6 +103,7 @@ export default function App() {
   const tabRef = useRef(tab);
   tabRef.current = tab;
   useEffect(() => {
+    if (!isTauri) return;
     const un = getCurrentWebview().onDragDropEvent((ev) => {
       const p = ev.payload;
       if (p.type === "enter" || p.type === "over") setDragging(true);
@@ -85,58 +132,46 @@ export default function App() {
     setTab("rename");
   }, []);
 
+  const activeJobs = jobs.jobs.filter((j) => j.status === "queued" || j.status === "running").length;
+  const ThemeIcon = THEME_META[theme].icon;
+  const iconBtn = "du-ease relative flex h-8 w-8 items-center justify-center rounded-[8px] text-ink-2 hover:bg-hover hover:text-ink";
+
   return (
-    <div className="flex h-full flex-col">
-      <header className="flex h-14 shrink-0 items-center gap-4 border-b border-zinc-200/80 bg-white/80 px-5 backdrop-blur">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-zinc-900 text-white">
-            <PackageOpen size={16} strokeWidth={2.2} />
-          </div>
-          <div className="text-[15px] font-semibold tracking-tight">
-            DeepUnpack <span className="font-normal text-zinc-400">·</span> <span className="text-zinc-600">解到底</span>
-          </div>
+    <div className="flex h-full flex-col bg-canvas">
+      <header
+        data-tauri-drag-region
+        className="du-glass relative z-30 grid h-[52px] shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b border-hairline pr-2 pl-4"
+      >
+        <div data-tauri-drag-region className="flex min-w-0 items-center gap-2.5">
+          <img src={appIcon} alt="" draggable={false} className="pointer-events-none h-[22px] w-[22px] rounded-[6px]" />
+          <span data-tauri-drag-region className="truncate text-[14px] font-semibold tracking-[-0.01em] text-ink">
+            DeepUnpack
+          </span>
         </div>
-        <nav className="mx-auto flex items-center gap-1 rounded-xl bg-zinc-100 p-1">
-          {TABS.map((t) => (
-            <button
-              key={t.id}
-              onClick={() => setTab(t.id)}
-              className={cx(
-                "flex h-8 items-center gap-2 rounded-lg px-3.5 text-[13px] font-medium transition-all",
-                tab === t.id ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-500 hover:text-zinc-800",
-              )}
-            >
-              <span
-                className={cx(
-                  "flex h-4.5 w-4.5 items-center justify-center rounded-full text-[11px]",
-                  tab === t.id ? "bg-zinc-900 text-white" : "bg-zinc-300/70 text-zinc-600",
-                )}
-              >
-                {t.n}
-              </span>
-              {t.label}
-              {t.id === "unpack" && jobs.running && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />}
-              {t.id === "rename" && renamePaths.length > 0 && <span className="text-xs text-zinc-400">{renamePaths.length}</span>}
-            </button>
-          ))}
-        </nav>
-        <div className="flex items-center gap-1">
-          <button
-            onClick={() => setShowPw(true)}
-            className="flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
-          >
-            <KeyRound size={15} /> 密码本
+
+        <Segmented<Tab>
+          size="lg"
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: "unpack", label: "解到底", badge: <Count n={activeJobs} active={jobs.running} /> },
+            { value: "browse", label: "筛选预览", badge: <Count n={browseSel} /> },
+            { value: "rename", label: "批量重命名", badge: <Count n={renamePaths.length} /> },
+          ]}
+        />
+
+        <div data-tauri-drag-region className="flex items-center justify-end gap-0.5">
+          <button className={iconBtn} onClick={() => setTheme(THEME_NEXT[theme])} title={`${THEME_META[theme].label}（点击切换）`} aria-label={THEME_META[theme].label}>
+            <ThemeIcon size={16} strokeWidth={1.75} />
           </button>
-          <button
-            onClick={() => setShowSettings(true)}
-            title="设置"
-            className={cx(
-              "relative flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900",
-            )}
-          >
-            <Settings2 size={16} />
-            {tools && !tools.sevenZip && <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-red-500" />}
+          <button className={iconBtn} onClick={() => setShowPw(true)} title="密码本" aria-label="密码本">
+            <KeyRound size={16} strokeWidth={1.75} />
           </button>
+          <button className={iconBtn} onClick={() => setShowSettings(true)} title="设置" aria-label="设置">
+            <Settings size={16} strokeWidth={1.75} />
+            {tools && !tools.sevenZip && <span className="absolute top-1.5 right-1.5 h-[7px] w-[7px] rounded-full bg-danger ring-2 ring-surface" />}
+          </button>
+          <WindowControls />
         </div>
       </header>
 
@@ -155,7 +190,14 @@ export default function App() {
           />
         </div>
         <div className={cx("h-full", tab !== "browse" && "hidden")}>
-          <BrowsePage roots={browseRoots} setRoots={setBrowseRoots} onSendToRename={sendToRename} active={tab === "browse"} dragging={dragging && tab === "browse"} />
+          <BrowsePage
+            roots={browseRoots}
+            setRoots={setBrowseRoots}
+            onSendToRename={sendToRename}
+            onSelectionChange={setBrowseSel}
+            active={tab === "browse"}
+            dragging={dragging && tab === "browse"}
+          />
         </div>
         <div className={cx("h-full", tab !== "rename" && "hidden")}>
           <RenamePage paths={renamePaths} setPaths={setRenamePaths} active={tab === "rename"} dragging={dragging && tab === "rename"} />
@@ -163,7 +205,7 @@ export default function App() {
       </main>
 
       <PasswordDialog open={showPw} onClose={() => setShowPw(false)} />
-      <SettingsDialog open={showSettings} onClose={() => setShowSettings(false)} tools={tools} onChanged={refreshTools} />
+      <SettingsDialog open={showSettings} onClose={() => setShowSettings(false)} tools={tools} onChanged={refreshTools} theme={theme} setTheme={setTheme} />
     </div>
   );
 }
