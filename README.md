@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="app-icon.png" width="72" alt="DeepUnpack" />
+<img src="docs/images/logo.svg" width="80" alt="DeepUnpack" />
 
 # DeepUnpack · 解到底
 

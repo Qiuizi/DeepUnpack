@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Copy, KeyRound, Minus, Monitor, Moon, Settings, Square, Sun, X } from "lucide-react";
-import appIcon from "../app-icon.png";
+import { AppLogo } from "./components/AppLogo";
 import { api, errText } from "./lib/api";
 import { cx } from "./lib/format";
 import { useJobs } from "./lib/useJobs";
@@ -151,7 +151,7 @@ export default function App() {
         className="du-glass relative z-30 grid h-[52px] shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b border-hairline pr-2 pl-4"
       >
         <div data-tauri-drag-region className="flex min-w-0 items-center gap-2.5">
-          <img src={appIcon} alt="" draggable={false} className="pointer-events-none h-[22px] w-[22px] rounded-[6px]" />
+          <AppLogo size={22} className="pointer-events-none shrink-0" />
           <span data-tauri-drag-region className="truncate text-[14px] font-semibold tracking-[-0.01em] text-ink">
             DeepUnpack
           </span>

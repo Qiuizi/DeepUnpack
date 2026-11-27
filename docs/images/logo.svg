@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>DeepUnpack</title>
+  <defs>
+    <linearGradient id="du-bg" x1="0" y1="64" x2="0" y2="960" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3D95FF"/>
+      <stop offset="1" stop-color="#0063E0"/>
+    </linearGradient>
+    <linearGradient id="du-rim" x1="0" y1="64" x2="0" y2="560" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <!-- squircle base -->
+  <rect x="64" y="64" width="896" height="896" rx="208" fill="url(#du-bg)"/>
+  <rect x="68" y="68" width="888" height="888" rx="204" fill="none" stroke="url(#du-rim)" stroke-width="8"/>
+  <!-- nested layers (back to front) -->
+  <path d="M512 166 L752 262 L512 358 L272 262 Z" fill="#FFFFFF" stroke="#FFFFFF" opacity="0.38" stroke-width="24" stroke-linejoin="round"/>
+  <path d="M512 244 L752 340 L512 436 L272 340 Z" fill="#FFFFFF" stroke="#FFFFFF" opacity="0.66" stroke-width="24" stroke-linejoin="round"/>
+  <path d="M512 322 L752 418 L512 514 L272 418 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="24" stroke-linejoin="round"/>
+  <!-- arrow: unpack all the way down -->
+  <path d="M512 612 V770 M428 690 L512 774 L596 690" fill="none" stroke="#FFFFFF" stroke-width="64" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M384 868 H640" fill="none" stroke="#FFFFFF" stroke-width="48" stroke-linecap="round"/>
+</svg>
