@@ -26,6 +26,10 @@ pub struct ExtractOptions {
     pub remember_passwords: bool,
     /// 自定义输出根目录；为空时输出到压缩包所在目录下的同名文件夹。
     pub output_root: Option<String>,
+    /// 解压时自动尝试剪贴板里的解压码（默认开启）
+    pub use_clipboard: bool,
+    /// ZIP 文件名代码页：auto（默认）/ utf8 / gbk / shift_jis / big5 / cp866
+    pub code_page: String,
 }
 
 impl Default for ExtractOptions {
@@ -39,6 +43,8 @@ impl Default for ExtractOptions {
             remove_junk: true,
             remember_passwords: true,
             output_root: None,
+            use_clipboard: true,
+            code_page: "auto".into(),
         }
     }
 }
@@ -47,6 +53,8 @@ pub struct ExtractCtx<'a> {
     pub seven_zip: PathBuf,
     /// 本次手动输入的候选密码
     pub session_passwords: Vec<String>,
+    /// 剪贴板里提取出的候选密码（任务开始时读取一次）
+    pub clipboard_passwords: Vec<String>,
     /// 密码本（已按命中率排序）
     pub book_passwords: Vec<String>,
     pub cancel: &'a AtomicBool,
@@ -213,7 +221,7 @@ pub fn flatten_single_dir(dir: &Path) -> u32 {
     times
 }
 
-fn remove_symlinks(root: &Path) -> usize {
+pub fn remove_symlinks(root: &Path) -> usize {
     let mut n = 0;
     for e in walkdir::WalkDir::new(root).follow_links(false).into_iter().flatten() {
         if e.path_is_symlink() {
@@ -343,6 +351,7 @@ impl<'a, 'b> Runner<'a, 'b> {
         passwords::merge_unique(&[
             &self.used_passwords,
             &self.ctx.session_passwords,
+            &self.ctx.clipboard_passwords,
             &hints,
             &side,
             &self.ctx.book_passwords,
@@ -386,7 +395,15 @@ impl<'a, 'b> Runner<'a, 'b> {
             };
             match sevenzip::test_with(&exe, archive, Some(pw), entry.as_deref(), cancel) {
                 Probe::Ok => {
-                    self.log("success", depth, format!("密码命中（第 {} 个候选）", i + 1), Some(archive));
+                    let from_clipboard = self.ctx.clipboard_passwords.contains(pw)
+                        && !self.ctx.session_passwords.contains(pw)
+                        && !self.used_passwords.contains(pw);
+                    let msg = if from_clipboard {
+                        format!("密码命中（剪贴板，第 {} 个候选）", i + 1)
+                    } else {
+                        format!("密码命中（第 {} 个候选）", i + 1)
+                    };
+                    self.log("success", depth, msg, Some(archive));
                     if !self.used_passwords.contains(pw) {
                         self.used_passwords.insert(0, pw.clone());
                     }
@@ -453,7 +470,9 @@ impl<'a, 'b> Runner<'a, 'b> {
                 percent: Some(p),
             });
         };
-        sevenzip::extract(&exe, archive, out, pw.as_deref(), self.ctx.cancel, &mut emit_progress).map_err(|e| {
+        // 文件名代码页只对 ZIP 生效（7z / RAR 自带 Unicode 文件名，不传 -mcp）
+        let cp = listing.as_ref().and_then(|l| sevenzip::codepage_arg(&l.kind, &self.opts.code_page));
+        sevenzip::extract_with(&exe, archive, out, pw.as_deref(), cp.as_deref(), self.ctx.cancel, &mut emit_progress).map_err(|e| {
             if e == "已取消" {
                 Fail::Cancelled
             } else if e.contains("密码") {

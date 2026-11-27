@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { api, errText } from "./api";
 import { uid } from "./format";
 import { isDemo, isTauri } from "./env";
-import { demoJobs } from "./demo";
+import { demoJobs, onDemoEvent } from "./demo";
 import type { ExtractEvent, ExtractOptions, ExtractReport, Job } from "./types";
 import { t } from "./i18n";
 
@@ -25,8 +25,7 @@ export function useJobs(options: ExtractOptions, sessionPasswords: string[], toa
   }, []);
 
   useEffect(() => {
-    if (!isTauri) return;
-    const un = listen<ExtractEvent>("extract://event", ({ payload: e }) => {
+    const onEvent = (e: ExtractEvent) => {
       if (e.kind === "progress") {
         patch(e.jobId, () => ({ percent: e.percent ?? 0, depth: e.depth, current: e.current }));
       } else {
@@ -36,7 +35,10 @@ export function useJobs(options: ExtractOptions, sessionPasswords: string[], toa
           logs: [...j.logs, { t: Date.now(), level: e.level, depth: e.depth, message: e.message }].slice(-MAX_LOGS),
         }));
       }
-    });
+    };
+    if (isDemo) return onDemoEvent(onEvent);
+    if (!isTauri) return;
+    const un = listen<ExtractEvent>("extract://event", ({ payload }) => onEvent(payload));
     return () => {
       un.then((f) => f());
     };

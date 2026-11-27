@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { CheckCircle2, ExternalLink, FolderOpen, Loader2, PackageCheck, XCircle } from "lucide-react";
+import { ArrowUpCircle, CheckCircle2, ClipboardPaste, Download, ExternalLink, FolderOpen, Loader2, PackageCheck, RefreshCw, WifiOff, XCircle } from "lucide-react";
 import pkg from "../../package.json";
-import { api, errText, REPO_URL, WEBSITE_URL } from "../lib/api";
+import { api, errText, LATEST_RELEASE_URL, REPO_URL, WEBSITE_URL } from "../lib/api";
 import type { ThemeMode } from "../lib/theme";
-import type { ContextMenuStatus, EngineSource, Settings, Tools } from "../lib/types";
+import { CODE_PAGES, type CodePage, type ContextMenuStatus, type EngineSource, type ExtractOptions, type Settings, type Tools } from "../lib/types";
+import { checkForUpdate, getAutoCheck, installUpdate, setAutoCheck, type UpdateInfo } from "../lib/updater";
 import { Button, Dialog, Group, Kbd, Row, Segmented, Switch, useToast } from "./ui";
 import { t, tIn, useI18n, type Lang } from "../lib/i18n";
 import { isTauri } from "../lib/env";
@@ -32,6 +33,8 @@ export function SettingsDialog({
   onChanged,
   theme,
   setTheme,
+  options,
+  setOptions,
 }: {
   open: boolean;
   onClose: () => void;
@@ -39,12 +42,37 @@ export function SettingsDialog({
   onChanged: () => void;
   theme: ThemeMode;
   setTheme: (m: ThemeMode) => void;
+  options: ExtractOptions;
+  setOptions: (o: ExtractOptions) => void;
 }) {
   const toast = useToast();
   const { lang, setLang } = useI18n();
   const [s, setS] = useState<Settings>({ sevenZipPath: "", ffmpegPath: "", options: null });
   const [menu, setMenu] = useState<ContextMenuStatus | null>(null);
   const [menuBusy, setMenuBusy] = useState(false);
+  const [upd, setUpd] = useState<{ state: "idle" | "checking" | "done" | "offline" | "installing"; info?: UpdateInfo; percent?: number | null }>({ state: "idle" });
+  const [autoCheck, setAutoCheckState] = useState(getAutoCheck);
+
+  const runCheck = async () => {
+    setUpd({ state: "checking" });
+    try {
+      const info = await checkForUpdate(pkg.version);
+      setUpd({ state: "done", info });
+    } catch {
+      setUpd({ state: "offline" });
+    }
+  };
+
+  const install = async () => {
+    setUpd((u) => ({ ...u, state: "installing", percent: null }));
+    try {
+      await installUpdate((percent) => setUpd((u) => ({ ...u, state: "installing", percent })));
+    } catch (e) {
+      toast({ kind: "error", text: t("应用内更新失败，已为你打开下载页：{0}", errText(e)) });
+      api.open(upd.info?.url ?? LATEST_RELEASE_URL).catch(() => {});
+      setUpd((u) => ({ ...u, state: "done" }));
+    }
+  };
   useEffect(() => {
     if (!open) return;
     api.getSettings().then(setS).catch(() => {});
@@ -210,6 +238,110 @@ export function SettingsDialog({
               </Button>
             </Row>
           )}
+        </Group>
+
+        <Group title={t("解压")} footer={t("代码页只对 ZIP 生效（7z / RAR 自带 Unicode 文件名，不受影响）；已经解出的乱码文件名可在「批量重命名 → 修复文件名乱码」里一键还原。")}>
+          <Row
+            label={
+              <span className="flex items-center gap-1.5">
+                <ClipboardPaste size={13} strokeWidth={1.9} className="text-ink-3" /> {t("解压时自动尝试剪贴板密码")}
+              </span>
+            }
+            desc={t("兼容「提取码: xxxx」「解压密码：xxxx」与纯密码；只在本机内存中使用")}
+          >
+            <Switch checked={options.useClipboard} onChange={(v) => setOptions({ ...options, useClipboard: v })} label={t("解压时自动尝试剪贴板密码")} />
+          </Row>
+          <Row label={t("ZIP 文件名编码")} desc={t(CODE_PAGES.find((c) => c.value === options.codePage)?.hint ?? "")}>
+            <select
+              value={options.codePage}
+              onChange={(e) => setOptions({ ...options, codePage: e.target.value as CodePage })}
+              className="du-ease h-7 rounded-[7px] border border-hairline bg-surface px-2 text-[12.5px] text-ink outline-none focus:border-accent"
+              aria-label={t("ZIP 文件名编码")}
+            >
+              {CODE_PAGES.map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.value === "auto" ? t("自动（推荐）") : `${c.label} · ${c.hint}`}
+                </option>
+              ))}
+            </select>
+          </Row>
+        </Group>
+
+        <Group title={t("更新")} footer={t("有签名更新清单时可在应用内一键下载安装；否则会查询 GitHub Releases 并引导你前往下载页。")}>
+          <Row
+            label={
+              <span className="flex items-center gap-2">
+                {t("当前版本 v{0}", pkg.version)}
+                {upd.state === "done" && upd.info && !upd.info.hasUpdate && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-ok-soft px-2 py-px text-[11px] font-medium text-ok">
+                    <CheckCircle2 size={11} strokeWidth={2} /> {t("已是最新")}
+                  </span>
+                )}
+                {upd.state === "done" && upd.info?.hasUpdate && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2 py-px text-[11px] font-medium text-accent">
+                    <ArrowUpCircle size={11} strokeWidth={2} /> {t("发现新版本 v{0}", upd.info.latest)}
+                  </span>
+                )}
+              </span>
+            }
+            desc={
+              upd.state === "checking"
+                ? t("正在检查更新…")
+                : upd.state === "offline"
+                  ? (
+                      <span className="inline-flex items-center gap-1 text-warn">
+                        <WifiOff size={11} strokeWidth={2} /> {t("暂时无法连接 GitHub，请稍后重试或手动前往下载页")}
+                      </span>
+                    )
+                  : upd.state === "installing"
+                    ? upd.percent != null
+                      ? t("正在下载更新 {0}%…完成后自动重启", upd.percent)
+                      : t("正在下载更新…完成后自动重启")
+                    : upd.info?.date
+                      ? t("最新发布于 {0}", upd.info.date.slice(0, 10))
+                      : t("从 GitHub Releases 获取更新")
+            }
+          >
+            <Button size="sm" onClick={runCheck} disabled={upd.state === "checking" || upd.state === "installing"}>
+              {upd.state === "checking" ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} strokeWidth={2} />} {t("检查更新")}
+            </Button>
+          </Row>
+          {upd.state === "done" && upd.info?.hasUpdate && (
+            <div className="space-y-2 px-3.5 py-3">
+              {upd.info.notes && (
+                <div className="selectable max-h-36 overflow-auto rounded-[8px] bg-surface px-3 py-2 text-[12px] leading-relaxed whitespace-pre-wrap text-ink-2">
+                  {upd.info.notes.slice(0, 2400)}
+                </div>
+              )}
+              <div className="flex justify-end gap-1.5">
+                <Button size="sm" onClick={() => api.open(upd.info!.url)}>
+                  {t("前往下载页")} <ExternalLink size={12} strokeWidth={2} />
+                </Button>
+                {upd.info.canInstall && (
+                  <Button size="sm" variant="primary" onClick={install}>
+                    <Download size={12} strokeWidth={2} /> {t("立即更新并重启")}
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+          {upd.state === "offline" && (
+            <div className="flex justify-end px-3.5 py-2.5">
+              <Button size="sm" onClick={() => api.open(LATEST_RELEASE_URL)}>
+                {t("前往下载页")} <ExternalLink size={12} strokeWidth={2} />
+              </Button>
+            </div>
+          )}
+          <Row label={t("启动时自动检查更新")}>
+            <Switch
+              checked={autoCheck}
+              onChange={(v) => {
+                setAutoCheck(v);
+                setAutoCheckState(v);
+              }}
+              label={t("启动时自动检查更新")}
+            />
+          </Row>
         </Group>
 
         <Group title={t("快捷键")}>

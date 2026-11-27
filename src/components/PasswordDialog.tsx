@@ -51,7 +51,7 @@ export function PasswordDialog({ open, onClose }: { open: boolean; onClose: () =
   return (
     <Dialog open={open} onClose={onClose} title={t("密码本")}>
       <p className="mb-3 text-[12.5px] leading-relaxed text-ink-2">
-        {t("解压时依次尝试")} <span className="font-medium text-ink">{t("无密码 → 本次候选 → 旁路密码文件 → 密码本")}</span>{t("，命中后自动提升优先级。密码只保存在本机，并用 Windows DPAPI 加密。")}
+        {t("解压时依次尝试")} <span className="font-medium text-ink">{t("无密码 → 本次候选 → 剪贴板 → 文件名提示 → 旁路密码文件 → 密码本")}</span>{t("，命中后自动提升优先级。密码只保存在本机，并用 Windows DPAPI 加密。")}
       </p>
       <div className="relative mb-2">
         <Search size={14} strokeWidth={1.75} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-3" />

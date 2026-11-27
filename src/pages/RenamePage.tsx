@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { AlertCircle, ArrowDownAZ, ArrowRight, Bookmark, FilePlus2, FolderPlus, Plus, RotateCcw, Undo2, Wand2, X } from "lucide-react";
+import { AlertCircle, ArrowDownAZ, ArrowRight, Bookmark, FilePlus2, FolderPlus, Languages, Plus, RotateCcw, Undo2, Wand2, X } from "lucide-react";
 import { api, errText } from "../lib/api";
 import { baseName, cx, naturalCompare } from "../lib/format";
 import { diffChars } from "../lib/diff";
@@ -9,9 +9,17 @@ import { demoRenameRules } from "../lib/demo";
 import { DEFAULT_RULES, type JournalEntry, type PreviewItem, type RenameRules } from "../lib/types";
 import { Button, Checkbox, EmptyState, Input, Segmented, Switch, useToast } from "../components/ui";
 import { getLang, t } from "../lib/i18n";
+import { tb } from "../lib/backendText";
 
-type GroupKey = "find" | "affix" | "number" | "case" | "ext";
-const DEFAULT_ON: Record<GroupKey, boolean> = { find: true, affix: false, number: false, case: false, ext: false };
+type GroupKey = "encoding" | "find" | "affix" | "number" | "case" | "ext";
+const DEFAULT_ON: Record<GroupKey, boolean> = { encoding: false, find: true, affix: false, number: false, case: false, ext: false };
+type FixEnc = Exclude<RenameRules["fixEncoding"], "">;
+const FIX_ENCODINGS: { value: FixEnc; label: string }[] = [
+  { value: "gbk", label: "GBK" },
+  { value: "shift_jis", label: "Shift-JIS" },
+  { value: "big5", label: "Big5" },
+  { value: "utf8", label: "UTF-8" },
+];
 
 /** 规则预设：当前组合规则（含各分组开关）的命名快照，持久化在 localStorage */
 interface RulePreset {
@@ -238,6 +246,7 @@ export default function RenamePage({
   const effective = useMemo<RenameRules>(
     () => ({
       ...rules,
+      fixEncoding: on.encoding ? rules.fixEncoding || "gbk" : "",
       find: on.find ? rules.find : "",
       replace: on.find ? rules.replace : "",
       prefix: on.affix ? rules.prefix : "",
@@ -297,7 +306,7 @@ export default function RenamePage({
         const back = new Map(entry.ops.map((o) => [o.to.toLowerCase(), o.from]));
         setPaths((xs) => xs.map((p) => back.get(p.toLowerCase()) ?? p));
       }
-      toast({ kind: r.failed.length ? "error" : "success", text: t("已撤销「{0}」：恢复 {1} 个", r.label, r.restored) + (r.failed.length ? t("，{0} 个失败", r.failed.length) : "") });
+      toast({ kind: r.failed.length ? "error" : "success", text: t("已撤销「{0}」：恢复 {1} 个", tb(r.label), r.restored) + (r.failed.length ? t("，{0} 个失败", r.failed.length) : "") });
       refreshLast();
     } catch (e) {
       toast({ kind: "error", text: errText(e) });
@@ -347,6 +356,13 @@ export default function RenamePage({
           }}
         />
         <div className="min-h-0 flex-1 overflow-auto">
+          <RuleGroup title={t("修复文件名乱码")} desc={t("把 ╓╨╬─ / ÖÐÎÄ 这类乱码还原成中文 / 日文")} on={on.encoding} onToggle={toggleGroup("encoding")}>
+            <div className="flex items-center gap-2">
+              <Languages size={14} strokeWidth={1.75} className="shrink-0 text-ink-3" />
+              <Segmented<FixEnc> size="sm" value={(rules.fixEncoding || "gbk") as FixEnc} onChange={(v) => set("fixEncoding", v)} options={FIX_ENCODINGS} />
+            </div>
+            <div className="text-[11.5px] leading-relaxed text-ink-3">{t("按原始编码还原被错误解码的文件名（老 ZIP / 日文资源包常见），右侧红蓝 Diff 实时预览，执行后可一键撤销；正常文件名不受影响。")}</div>
+          </RuleGroup>
           <RuleGroup title={t("查找与替换")} desc={t("支持正则与 $1 分组引用")} on={on.find} onToggle={toggleGroup("find")}>
             <div className="relative">
               <Input value={rules.find} onChange={(e) => set("find", e.target.value)} placeholder={rules.useRegex ? t("正则，例如 IMG_(\\d+)") : t("查找")} className="pr-[68px] font-mono" />
@@ -421,10 +437,10 @@ export default function RenamePage({
           <Button variant="primary" className="w-full" disabled={busy || !changed || errors.length > 0} onClick={execute} title={errors.length ? t("存在冲突，请先修正标红项") : ""}>
             <span className="tnum">{t("应用重命名（{0} 项）", changed)}</span>
           </Button>
-          <Button className="w-full" onClick={undo} disabled={!last} title={last ? t("撤销：{0}", last.label) : t("没有可撤销的操作")}>
+          <Button className="w-full" onClick={undo} disabled={!last} title={last ? t("撤销：{0}", tb(last.label)) : t("没有可撤销的操作")}>
             <Undo2 size={14} strokeWidth={1.75} /> {t("撤销上次")}
           </Button>
-          <div className="truncate text-center text-[11.5px] text-ink-3">{last ? t("上次：{0}", last.label) : t("所有改名都可一键撤销")}</div>
+          <div className="truncate text-center text-[11.5px] text-ink-3">{last ? t("上次：{0}", tb(last.label)) : t("所有改名都可一键撤销")}</div>
         </div>
       </aside>
 
@@ -462,7 +478,7 @@ export default function RenamePage({
         </div>
         {errors.length > 0 && (
           <div className="flex items-center gap-2 border-b border-hairline bg-danger-soft px-5 py-2 text-[12.5px] text-danger">
-            <AlertCircle size={14} strokeWidth={1.9} /> {t("{0} 个冲突，已禁止执行：{1} → {2}（{3}）", errors.length, errors[0].oldName, errors[0].newName, errors[0].error)}
+            <AlertCircle size={14} strokeWidth={1.9} /> {t("{0} 个冲突，已禁止执行：{1} → {2}（{3}）", errors.length, errors[0].oldName, errors[0].newName, tb(errors[0].error ?? ""))}
           </div>
         )}
         <div className="min-h-0 flex-1 overflow-auto">
@@ -525,9 +541,9 @@ export default function RenamePage({
                         {!included ? (
                           <span className="text-[12px] text-ink-3">{t("已排除")}</span>
                         ) : err ? (
-                          <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-danger-soft py-0.5 pr-2 pl-1.5 text-[11.5px] font-medium text-danger" title={err}>
+                          <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-danger-soft py-0.5 pr-2 pl-1.5 text-[11.5px] font-medium text-danger" title={tb(err)}>
                             <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-danger" />
-                            <span className="truncate">{/重名|同名|conflict/i.test(err) ? t("重名冲突") : err}</span>
+                            <span className="truncate">{/重名|同名|conflict/i.test(err) ? t("重名冲突") : tb(err)}</span>
                           </span>
                         ) : it?.changed ? (
                           <span className="inline-flex items-center rounded-full bg-accent-soft px-2 py-0.5 text-[11.5px] font-medium text-accent">{t("将改名")}</span>

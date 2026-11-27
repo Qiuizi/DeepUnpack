@@ -3,7 +3,9 @@
  * 只有在「非 Tauri 浏览器 + URL 显式带 ?demo=」时才会被调用（见 env.ts / api.ts），
  * 桌面端运行时完全不触发。所有路径均为虚构示例，不含任何个人信息。
  */
-import type { ExtractReport, FileEntry, FileKind, Job, PreviewItem, RenameRules } from "./types";
+import type { ArchiveEntry, ExtractEvent, ExtractReport, FileEntry, FileKind, InspectResult, Job, PreviewItem, RenameRules } from "./types";
+import { demoTour } from "./env";
+import { fixMojibake } from "./mojibake";
 
 export const DEMO_ROOT = "D:\\Downloads\\冰岛旅行_2026";
 
@@ -141,6 +143,7 @@ const report = (r: Partial<ExtractReport> & Pick<ExtractReport, "status" | "mess
 });
 
 export function demoJobs(): Job[] {
+  if (demoTour) return [];
   const base = "D:\\Downloads\\";
   const logs = (xs: [number, "info" | "warn" | "success" | "error", string][]) => xs.map(([depth, level, message], i) => ({ t: T0 + i * 1000, depth, level, message }));
   return [
@@ -240,6 +243,9 @@ export const demoSessionPasswords = ["www.example.com", "2026"];
 
 // ---------------- 批量重命名 ----------------
 
+/** 实操动图里额外展示的两个「乱码文件名」（GBK 被按 CP437 解出） */
+const TOUR_GARBLED = ["▒∙╡║╫╘╝▌╡╪═╝.pdf", "╓╨╬─╫╓─╗.srt"];
+
 export const demoRenamePaths = [
   "IMG_20260712_0934.JPG",
   "IMG_20260712_1108.JPG",
@@ -255,6 +261,7 @@ export const demoRenamePaths = [
   "行程单.pdf",
   "IMG_20260716_1533.JPG",
   "IMG_20260717_0811.JPG",
+  ...(demoTour ? TOUR_GARBLED : []),
 ].map((n) => `${DEMO_ROOT}\\${n}`);
 
 export const demoRenameRules: Partial<RenameRules> = {
@@ -267,9 +274,10 @@ export const demoRenameRules: Partial<RenameRules> = {
 function emulateRename(paths: string[], r: RenameRules): PreviewItem[] {
   const out = paths.map((path, i) => {
     const oldName = path.split("\\").pop()!;
-    const dot = oldName.lastIndexOf(".");
-    let stem = dot > 0 ? oldName.slice(0, dot) : oldName;
-    let ext = dot > 0 ? oldName.slice(dot + 1) : "";
+    const name0 = r.fixEncoding ? (fixMojibake(oldName, r.fixEncoding) ?? oldName) : oldName;
+    const dot = name0.lastIndexOf(".");
+    let stem = dot > 0 ? name0.slice(0, dot) : name0;
+    let ext = dot > 0 ? name0.slice(dot + 1) : "";
     if (r.find) {
       try {
         const re = r.useRegex ? new RegExp(r.find, r.caseSensitive ? "g" : "gi") : new RegExp(r.find.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), r.caseSensitive ? "g" : "gi");
@@ -298,6 +306,88 @@ function emulateRename(paths: string[], r: RenameRules): PreviewItem[] {
   return out;
 }
 
+// ---------------- 实操动图：模拟解压事件 / 包内浏览 ----------------
+
+type Listener = (e: ExtractEvent) => void;
+const listeners = new Set<Listener>();
+/** 演示模式下的「extract://event」事件总线 */
+export function onDemoEvent(f: Listener): () => void {
+  listeners.add(f);
+  return () => listeners.delete(f);
+}
+const emit = (e: Omit<ExtractEvent, "jobId"> & { jobId: string }) => listeners.forEach((f) => f(e));
+
+async function tourExtract(jobId: string, source: string): Promise<ExtractReport> {
+  const log = async (depth: number, level: ExtractEvent["level"], message: string, wait = 260) => {
+    emit({ jobId, kind: "log", level, message, depth, current: null, percent: null });
+    await sleep(wait);
+  };
+  const progress = async (depth: number, current: string, ms: number) => {
+    for (let p = 0; p <= 100; p += 10) {
+      emit({ jobId, kind: "progress", level: "info", message: "", depth, current, percent: p });
+      await sleep(ms / 11);
+    }
+  };
+  await log(1, "info", `第 1 层：解压 ${source}`, 150);
+  await log(1, "warn", "扩展名为 .pdf，魔数识别为 7z，按压缩包处理", 180);
+  await log(1, "info", "检测到加密，尝试 6 个候选密码…", 240);
+  await log(1, "success", "密码命中（剪贴板，第 1 个候选）", 120);
+  await progress(1, "冰岛旅行_2026.pdf", 520);
+  await log(2, "info", "第 2 层：解压 照片.part1.rar", 120);
+  await log(2, "success", "密码命中（第 3 个候选）", 120);
+  await progress(2, "照片.part1.rar", 420);
+  await log(3, "info", "第 3 层：解压 视频\\航拍.zip", 120);
+  await progress(3, "航拍.zip", 300);
+  await log(3, "info", "已清理中间层：照片.part1.rar", 150);
+  return report({
+    status: "success",
+    source,
+    outputDir: DEMO_ROOT,
+    layers: 3,
+    archivesExtracted: 4,
+    filesCount: FILES.length,
+    totalBytes: 7_420_000_000,
+    usedPasswords: ["••••"],
+    message: `完成：解开 3 层 / 4 个压缩包，得到 ${FILES.length} 个文件`,
+    elapsedMs: 3_900,
+  });
+}
+
+function tourEntries(): ArchiveEntry[] {
+  const m = (path: string, size: number, isDir = false): ArchiveEntry => ({ path, size, isDir, modified: isDir ? null : "2026-07-16 21:40:12", encrypted: !isDir });
+  return [
+    m("照片", 0, true),
+    ...IMAGES.map((n, i) => m(`照片\\${n}`, 2_400_000 + ((i * 787_123) % 6_800_000))),
+    m("视频", 0, true),
+    m("视频\\航拍_冰川.mp4", 486_000_000),
+    m("视频\\极光延时.mov", 1_240_000_000),
+    m("资料", 0, true),
+    m("资料\\行程单.pdf", 1_820_000),
+    m("资料\\住宿与租车.xlsx", 96_000),
+    m("资料\\说明.txt", 2_100),
+    m("资料\\RAW_原片备份.7z", 3_620_000_000),
+  ];
+}
+
+function tourInspect(source: string): InspectResult {
+  const entries = tourEntries();
+  const files = entries.filter((e) => !e.isDir);
+  return {
+    source,
+    kind: "7z",
+    entries,
+    fileCount: files.length,
+    dirCount: entries.length - files.length,
+    totalSize: files.reduce((s, f) => s + f.size, 0),
+    encrypted: true,
+    headersEncrypted: false,
+    passwordStatus: "found",
+    password: "demo",
+    fromClipboard: true,
+    codePageArg: null,
+  };
+}
+
 // ---------------- 模拟 invoke ----------------
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -320,9 +410,19 @@ export async function demoInvoke(cmd: string, args: Record<string, unknown>): Pr
     case "take_startup_paths":
       return [];
     case "expand_inputs":
-      return { items: [], skipped: [] };
+      return {
+        items: ((args.paths as string[]) ?? []).map((p) => ({ path: p, name: p.split("\\").pop() ?? p, size: 7_812_000_000, kind: "7z", volumes: 1 })),
+        skipped: [],
+      };
+    case "inspect_archive":
+      await sleep(450);
+      return tourInspect(String(args.source));
+    case "extract_archive_entries":
+      await sleep(700);
+      return { outputDir: DEMO_ROOT, filesCount: (args.entries as string[]).length, totalBytes: 96_000_000, files: [] };
     case "extract_job":
     case "retry_job":
+      if (demoTour) return tourExtract(String(args.jobId), String(args.source));
       await sleep(1200);
       return report({ status: "success", source: String(args.source), outputDir: DEMO_ROOT, layers: 1, archivesExtracted: 1, filesCount: 24, totalBytes: 1_200_000_000, message: "已解到底", elapsedMs: 1200 });
     case "list_passwords":

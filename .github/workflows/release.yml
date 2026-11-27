@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag to (re)build, e.g. v0.1.0"
+        description: "Tag to (re)build, e.g. v0.2.0"
         required: true
       overwrite:
         description: "Replace assets of an existing release"
@@ -74,14 +74,31 @@ jobs:
         working-directory: src-tauri
         run: cargo test --locked
 
+      # 配置了仓库 Secret TAURI_SIGNING_PRIVATE_KEY 时生成签名的更新产物（.sig + latest.json），
+      # 没有私钥时照常构建，应用内更新回退到 GitHub Releases API。
       - name: Build installer (NSIS)
         if: steps.check.outputs.skip != 'true'
-        run: pnpm tauri build
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if ($env:TAURI_SIGNING_PRIVATE_KEY) {
+            $cfg = Join-Path $env:RUNNER_TEMP "updater.conf.json"
+            Set-Content -Path $cfg -Value '{"bundle":{"createUpdaterArtifacts":true}}' -Encoding utf8
+            pnpm tauri build --config $cfg
+          } else {
+            echo "::notice::TAURI_SIGNING_PRIVATE_KEY not set - building without updater signature"
+            pnpm tauri build
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Package portable zip + SHA256SUMS
         if: steps.check.outputs.skip != 'true'
         shell: pwsh
-        run: ./scripts/package-release.ps1 -OutDir release-assets
+        run: |
+          ./scripts/package-release.ps1 -OutDir release-assets
+          ./scripts/make-latest-json.ps1 -OutDir release-assets
 
       - name: Publish GitHub Release
         if: steps.check.outputs.skip != 'true'

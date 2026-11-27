@@ -13,14 +13,13 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/Qiuizi/DeepUnpack/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/Qiuizi/DeepUnpack/actions/workflows/ci.yml)
 [![License MIT](https://img.shields.io/badge/license-MIT-34c759?style=flat-square)](LICENSE)
 
-[**官网 deepunpack.vercel.app**](https://deepunpack.vercel.app) · [下载最新版](https://github.com/Qiuizi/DeepUnpack/releases/latest) · [核心功能](#核心功能) · [本地开发](#本地开发)
+[**官网 deepunpack.vercel.app**](https://deepunpack.vercel.app) · [下载最新版](https://github.com/Qiuizi/DeepUnpack/releases/latest) · [v0.2 新功能](#v02-新功能) · [与 7-Zip / NanaZip / PeaZip 对比](#与-7-zip--nanazip--peazip-对比) · [常见问题](#常见问题)
 
 <br />
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png" />
-  <img src="docs/images/hero-light.png" width="920" alt="DeepUnpack 一键解到底主界面" />
-</picture>
+<img src="docs/images/demo.gif" width="920" alt="DeepUnpack 演示：拖入嵌套加密伪装包 → 一键解到底 → 免解压预览只提取选中项 → 批量重命名修复乱码" />
+
+<sub>15 秒演示：拖入 → 剪贴板密码自动命中、逐层解到底 → 免解压预览、只提取选中项 → 筛选预览 → 批量重命名 + 修复文件名乱码</sub>
 
 </div>
 
@@ -29,15 +28,51 @@
 网上下载的资源常常是「压缩包套压缩包」：外层 7z 套着改成 `.jpg` 的 zip，里面再套一个加密 rar，每层密码还不一样。
 **DeepUnpack 把它变成拖进去、点一下** —— 或者干脆在资源管理器里右键「用 DeepUnpack 解到底」。内置 7-Zip 引擎，下载即用；全部本地离线处理，每一步都能批量。
 
+## v0.2 新功能
+
+| | |
+| :-- | :-- |
+| **免解压预览 · 只提取选中项** | 解压前先「预览包内」：搜索、多选 / 全选、显示选中数量与体积，**仅提取选中项**，完成后直接去筛选预览或打开文件夹。加密包同样会自动试密码后列出内容。 |
+| **剪贴板密码自动读取** | 复制了网盘分享里的「提取码：xxxx / 解压密码：xxxx」？解压时自动从剪贴板识别候选密码（键值、纯密码均可，只在解压时读取、不落盘），设置里可关闭。 |
+| **ZIP 文件名编码 · 乱码修复** | 高级选项可为老 ZIP 指定 GBK / Shift-JIS / Big5 / UTF-8 / CP866 代码页（仅作用于 ZIP）；已经解出来的乱码文件名，在批量重命名里用「修复文件名乱码」规则，红绿 Diff 预览、一键撤销。 |
+| **应用内更新** | 启动后静默检查新版本（可关闭）；签名校验通过即可「立即更新并重启」，无法自动更新时回退到 GitHub Releases 下载页，离线不报错。 |
+| **英文界面全面翻译** | 英文模式下，解压日志、错误与状态提示（原来来自 Rust 后端的中文）全部翻译为英文。 |
+
+## 与 7-Zip / NanaZip / PeaZip 对比
+
+DeepUnpack **不是**通用压缩软件的替代品 —— 它专注「把下载来的复杂压缩包解干净并整理好」，引擎就是官方 7-Zip。日常打包压缩请继续用下面这些优秀的工具。
+
+| 能力 | **DeepUnpack** | 7-Zip | NanaZip | PeaZip |
+| :-- | :-: | :-: | :-: | :-: |
+| 嵌套压缩包递归一次解到底 | ✅ 自动逐层 | ❌ 需逐层手动 | ❌ 需逐层手动 | ⚠️ 可批量解文件夹内现有包，不继续解新解出的包 |
+| 伪装后缀（`.jpg` / `.pdf` 外壳）识别 | ✅ 魔数自动识别入队 | ⚠️ 需手动「打开压缩包」 | ⚠️ 同 7-Zip | ⚠️ 需手动打开 |
+| 多候选密码自动尝试 | ✅ 候选 / 剪贴板 / 文件名 / `密码.txt` / 密码本 | ❌ 手动输入 | ❌ 手动输入 | ⚠️ 加密密码管理器，需手动选择 |
+| 包内浏览、只提取选中项 | ✅ | ✅ | ✅ | ✅ |
+| 老 ZIP 文件名编码 | ✅ 自动 + 界面选代码页 + 解后乱码修复 | ⚠️ 仅命令行 `-mcp` | ⚠️ 仅命令行 `-mcp` | ✅ 设置中选代码页 |
+| 解后筛选预览 / 批量重命名（Diff + 撤销） | ✅ | ❌ | ❌ | ⚠️ 有缩略图浏览，无批量重命名 Diff |
+| 创建压缩包 | ❌ 专注解压 | ✅ | ✅ | ✅ |
+| 支持格式 | 7-Zip 能解的格式 | 基准 | 7-Zip + 额外格式 | 200+ 种 |
+| Windows 11 新版右键菜单 | ❌ 位于「显示更多选项」 | ❌ 经典菜单 | ✅ 原生 | ⚠️ 可用自带 `.reg` 脚本添加 |
+| 应用内更新 | ✅ | ❌ | ✅（Microsoft Store） | ✅ |
+| 平台 | Windows 10 / 11 | Windows（命令行跨平台） | Windows 10 / 11 | Windows / Linux / macOS |
+| 许可 | MIT | GNU LGPL | MIT | GNU LGPL |
+
+<sub>对比依据各项目 2026 年 11 月的公开文档与 issue，如有出入欢迎在 [Discussions](https://github.com/Qiuizi/DeepUnpack/discussions) 指正。</sub>
+
 ## 核心功能
 
 | | | |
 | :-- | :-- | :-- |
-| **一次解到底**<br /><sub>逐层递归，直到只剩正常文件</sub> | **识破伪装**<br /><sub>魔数识别 `.jpg` / `.pdf` 外壳，分卷自动归组</sub> | **自动试密码**<br /><sub>候选 · 文件名提示 · 包内 `密码.txt` · 密码本</sub> |
+| **一次解到底**<br /><sub>逐层递归，直到只剩正常文件</sub> | **识破伪装**<br /><sub>魔数识别 `.jpg` / `.pdf` 外壳，分卷自动归组</sub> | **自动试密码**<br /><sub>候选 · 剪贴板 · 文件名提示 · 包内 `密码.txt` · 密码本</sub> |
 | **Quick Look 预览**<br /><sub>图片、视频、音频、文本，空格即看</sub> | **批量整理**<br /><sub>移动、按类型归类、移至回收站，均可撤销</sub> | **可视化重命名**<br /><sub>规则叠加、字符级 Diff、规则预设、一键撤销</sub> |
 | **内置 7-Zip，零依赖**<br /><sub>安装包 / 便携版自带官方 7-Zip 26.06</sub> | **右键菜单直达**<br /><sub>文件 / 文件夹右键解到底，多选自动合并入队</sub> | **安全可靠**<br /><sub>密码本 DPAPI 加密 · 磁盘空间预检 · 中英双语</sub> |
 
 ### 一键解到底
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png" />
+  <img src="docs/images/hero-light.png" width="920" alt="DeepUnpack 一键解到底主界面" />
+</picture>
 
 - 批量拖入压缩包或文件夹，文件夹会扫描出其中全部压缩包；缺密码的行内直接补密码重试，不打断队列。
 - 自动识别伪装后缀、分卷（`.7z.001` / `.part1.rar` / `.z01`…）与多层加密，上一层命中的密码优先用于下一层。
@@ -74,15 +109,58 @@
 
 | 文件 | 说明 |
 | :-- | :-- |
-| `DeepUnpack_0.1.0_x64-setup.exe` | 安装版（推荐），内置 7-Zip 引擎，开箱即用 |
-| `DeepUnpack_0.1.0_x64_portable.zip` | 便携版，解压即用：`deep-unpack.exe` + `resources/7zip/` |
+| `DeepUnpack_0.2.0_x64-setup.exe` | 安装版（推荐），内置 7-Zip 引擎，开箱即用，支持应用内更新 |
+| `DeepUnpack_0.2.0_x64_portable.zip` | 便携版，解压即用：`deep-unpack.exe` + `resources/7zip/` |
 | `SHA256SUMS.txt` | 校验：`Get-FileHash .\文件名 -Algorithm SHA256` |
 
 - 系统：Windows 10 / 11 x64（自带 WebView2）。**无需另装 7-Zip**；如需改用自己的 7-Zip / NanaZip，可在设置里指定路径。
 - 可选安装 [FFmpeg](https://ffmpeg.org/) 以生成视频缩略图。
 - 设置里可切换 **简体中文 / English**、浅色 / 深色 / 跟随系统，并一键开启 **Windows 资源管理器右键菜单**。
 
+**包管理器**
+
+```powershell
+# Scoop（清单在本仓库 packaging/scoop，尚未进入官方 bucket）
+scoop install https://raw.githubusercontent.com/Qiuizi/DeepUnpack/main/packaging/scoop/deepunpack.json
+
+# WinGet（清单在 packaging/winget，尚未提交到 winget-pkgs；本地安装需先 winget settings --enable LocalManifestFiles）
+winget install --manifest .\packaging\winget\manifests\q\Qiuizi\DeepUnpack\0.2.0
+```
+
 > 隐私：所有处理都在本机离线完成；密码本使用 **Windows DPAPI** 加密保存在 `%APPDATA%\com.qiuizi.deepunpack\`（旧版明文自动迁移）；删除默认进系统回收站。详见 [SECURITY.md](SECURITY.md)。
+
+## 常见问题
+
+<details open>
+<summary><b>安装时提示「Windows 已保护你的电脑」（SmartScreen）？</b></summary>
+
+DeepUnpack 是个人开源项目，暂未购买代码签名证书，新版本发布初期下载量少，SmartScreen 会弹出提示。点 **更多信息 → 仍要运行** 即可。
+如不放心，可先用 Release 附带的 `SHA256SUMS.txt` 校验：
+
+```powershell
+Get-FileHash .\DeepUnpack_0.2.0_x64-setup.exe -Algorithm SHA256
+```
+
+所有安装包均由公开的 [GitHub Actions 工作流](.github/workflows/release.yml) 或本仓库脚本从源码构建，可自行复现。
+</details>
+
+<details open>
+<summary><b>Windows 11 右键找不到「用 DeepUnpack 解到底」？</b></summary>
+
+Windows 11 的新版精简右键菜单只允许带包标识（MSIX）的应用加入。DeepUnpack 使用经典注册表菜单（仅当前用户、无需管理员），位于 **右键 → 显示更多选项**（或选中后按 `Shift + F10`）。
+想让经典菜单直接显示，可执行（仅影响当前用户，删除该键即可恢复）：
+
+```powershell
+reg add "HKCU\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32" /f /ve
+Stop-Process -Name explorer -Force   # 重启资源管理器生效
+```
+</details>
+
+<details>
+<summary><b>解出来的文件名是乱码？</b></summary>
+
+多为 Windows 中文 / 日文系统打包、未标记 UTF-8 的老 ZIP。解压前在「高级 → ZIP 文件名编码」选 GBK / Shift-JIS / Big5；已经解出来的，到「批量重命名」打开「修复文件名乱码」规则，预览无误再执行，可一键撤销。
+</details>
 
 ## 本地开发
 
@@ -102,7 +180,7 @@ cd src-tauri && cargo test   # 单元测试 + 端到端测试（真实 7z，含�
 ./scripts/package-release.ps1  # 汇总安装包 + 便携版 zip + SHA256SUMS.txt 到 release-assets/
 ```
 
-产物：`src-tauri/target/release/deep-unpack.exe`、`src-tauri/target/release/bundle/nsis/DeepUnpack_0.1.0_x64-setup.exe`。
+产物：`src-tauri/target/release/deep-unpack.exe`、`src-tauri/target/release/bundle/nsis/DeepUnpack_0.2.0_x64-setup.exe`。
 
 CI：每次推送到 `main` 在 `windows-latest` 上跑 `pnpm build` + `cargo test`；推送 `v*` tag 自动拉取官方 7-Zip、构建、打包便携版、生成 `SHA256SUMS.txt` 并发布 Release（见 `.github/workflows/`）。
 
@@ -127,6 +205,9 @@ DeepUnpack/
    │  ├─ shell_ext.rs          # Windows 右键菜单（HKCU 注册表）
    │  ├─ detect.rs             # 魔数识别、分卷归组
    │  ├─ extractor.rs          # 递归解到底引擎、安全门限、磁盘空间预检、清理与展平、失败重试
+   │  ├─ browse.rs             # 免解压预览（7z l -slt）与只提取选中项
+   │  ├─ clipboard.rs          # 剪贴板候选密码识别（Win32，仅解压时读取）
+   │  ├─ mojibake.rs           # 文件名乱码修复（CP437 / Windows-1252 反解 → GBK / Shift-JIS / Big5 / UTF-8）
    │  ├─ passwords.rs          # DPAPI 加密密码本（含明文迁移）、旁路密码文件、文件名密码提示
    │  ├─ files.rs              # 目录扫描与分类、文本预览、FFmpeg 缩略图
    │  ├─ renamer.rs            # 重命名规则、校验、执行
@@ -144,7 +225,7 @@ DeepUnpack/
 <details>
 <summary><b>密码尝试顺序与安全门限</b></summary>
 
-- 尝试顺序：**无密码 → 本次候选 → 文件名提示（如 `资料【密码：abc】.zip`）→ 旁路密码文件（`<包名>.pwd.txt`、`密码.txt`、`解压密码.txt`…，含包内附带）→ 密码本**；命中后自动记住并提升优先级。
+- 尝试顺序：**无密码 → 本次候选（含上一层命中）→ 剪贴板 → 文件名提示（如 `资料【密码：abc】.zip`）→ 旁路密码文件（`<包名>.pwd.txt`、`密码.txt`、`解压密码.txt`…，含包内附带）→ 密码本**；命中后自动记住并提升优先级。
 - 门限：最大递归深度（默认 10）、累计解压体积上限（默认 **200 GB**，0 = 不限，解压前用 `7z l` 预估，中间层不重复计入）、目标磁盘剩余空间预检、路径穿越拦截、移除符号链接、内容指纹防自引用死循环。
 - 失败隔离：密码全不对的包进入「需要密码」，可单独补密码，也可「重试失败项」批量重跑，只续解失败的那一层。
 
@@ -158,13 +239,18 @@ DeepUnpack/
 - 3 层嵌套 + 每层不同密码 + 中间层伪装成 `.jpg` + 包内 `密码.txt`，断言内容正确、中间层已清理、原始包逐字节不变。
 - 缺密码隔离与续解、真实分卷归组与解压、伪装 `.pdf` / 无后缀识别且 `docx` 不误判。
 - 批量重命名循环改名、子集执行、冲突 / 非法字符 / 保留名拦截、撤销完整恢复；批量移动、归类、删除。
+- v0.2：加密包免解压预览、只提取选中项（含路径穿越 / 错误密码 / 不存在条目拦截）、头部加密 7z 预览、手工构造的 GBK 老 ZIP 按代码页解压、剪贴板密码解析、乱码修复、后端消息英文翻译覆盖。
 - 内置 7-Zip 探测优先级与真实解压、DPAPI 加解密与明文密码本无损迁移、磁盘剩余空间预检、右键菜单注册表读写（隔离测试键）、启动参数解析。
 
 </details>
 
+## 参与贡献
+
+欢迎 Issue、PR 与 [Discussions](https://github.com/Qiuizi/DeepUnpack/discussions)，开始前请看 [CONTRIBUTING.md](CONTRIBUTING.md)；更新记录见 [CHANGELOG.md](CHANGELOG.md)。
+
 ## 致谢
 
-[7-Zip](https://www.7-zip.org/) · [NanaZip](https://github.com/M2Team/NanaZip) · [Tauri](https://github.com/tauri-apps/tauri) · [infer](https://github.com/bojand/infer) · [trash-rs](https://github.com/Byron/trash-rs) · [encoding_rs](https://github.com/hsivonen/encoding_rs) · [lucide](https://github.com/lucide-icons/lucide) · [Tailwind CSS](https://github.com/tailwindlabs/tailwindcss) · 交互参考 [PowerToys PowerRename](https://github.com/microsoft/PowerToys)、[Keka](https://github.com/aonez/Keka)、[Files](https://github.com/files-community/Files)
+[7-Zip](https://www.7-zip.org/) · [NanaZip](https://github.com/M2Team/NanaZip) · [Tauri](https://github.com/tauri-apps/tauri) · [infer](https://github.com/bojand/infer) · [trash-rs](https://github.com/Byron/trash-rs) · [encoding_rs](https://github.com/hsivonen/encoding_rs) · [PeaZip](https://github.com/peazip/PeaZip) · [lucide](https://github.com/lucide-icons/lucide) · [Tailwind CSS](https://github.com/tailwindlabs/tailwindcss) · 交互参考 [PowerToys PowerRename](https://github.com/microsoft/PowerToys)、[Keka](https://github.com/aonez/Keka)、[Files](https://github.com/files-community/Files)
 
 ## License
 

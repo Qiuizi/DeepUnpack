@@ -314,6 +314,18 @@ pub struct ListEntry {
     pub encrypted: bool,
 }
 
+/// 包内条目（含目录），用于「免解压浏览」。
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveEntry {
+    pub path: String,
+    pub size: u64,
+    pub is_dir: bool,
+    /// 7z 报告的修改时间（如 `2026-07-12 09:34:00`），可能为空
+    pub modified: Option<String>,
+    pub encrypted: bool,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Listing {
     pub paths: Vec<String>,
@@ -323,6 +335,8 @@ pub struct Listing {
     pub kind: String,
     /// 文件条目（不含目录），按包内顺序
     pub files: Vec<ListEntry>,
+    /// 全部条目（含目录），按包内顺序
+    pub entries: Vec<ArchiveEntry>,
 }
 
 impl Listing {
@@ -342,13 +356,17 @@ impl Listing {
 
 /// `7z l -slt` 列出条目路径与解压后总体积。
 pub fn list(exe: &Path, archive: &Path, password: Option<&str>) -> Option<Listing> {
-    let out = command(exe)
-        .args(["l", "-slt", "-y", "-sccUTF-8"])
-        .arg(pw_arg(password))
-        .arg("--")
-        .arg(archive)
-        .output()
-        .ok()?;
+    list_with(exe, archive, password, None)
+}
+
+/// 同 [`list`]，可指定文件名代码页（仅对 ZIP 生效，见 [`codepage_arg`]）。
+pub fn list_with(exe: &Path, archive: &Path, password: Option<&str>, codepage: Option<&str>) -> Option<Listing> {
+    let mut cmd = command(exe);
+    cmd.args(["l", "-slt", "-y", "-sccUTF-8"]).arg(pw_arg(password));
+    if let Some(cp) = codepage {
+        cmd.arg(cp);
+    }
+    let out = cmd.arg("--").arg(archive).output().ok()?;
     if !out.status.success() {
         return None;
     }
@@ -373,6 +391,7 @@ pub fn parse_listing(text: &str) -> Listing {
         size: u64,
         is_folder: bool,
         encrypted: bool,
+        modified: Option<String>,
     }
     let flush = |listing: &mut Listing, cur: &mut Cur| {
         if let Some(p) = cur.path.take() {
@@ -380,6 +399,13 @@ pub fn parse_listing(text: &str) -> Listing {
                 listing.total_size = listing.total_size.saturating_add(cur.size);
                 listing.files.push(ListEntry { path: p.clone(), size: cur.size, encrypted: cur.encrypted });
             }
+            listing.entries.push(ArchiveEntry {
+                path: p.clone(),
+                size: if cur.is_folder { 0 } else { cur.size },
+                is_dir: cur.is_folder,
+                modified: cur.modified.take(),
+                encrypted: cur.encrypted,
+            });
             listing.paths.push(p);
         }
         *cur = Cur::default();
@@ -400,6 +426,12 @@ pub fn parse_listing(text: &str) -> Listing {
             if v.trim() == "+" {
                 listing.any_encrypted = true;
                 cur.encrypted = true;
+            }
+        } else if let Some(v) = line.strip_prefix("Modified = ") {
+            let v = v.trim();
+            if !v.is_empty() {
+                // 去掉 7z 输出的 100ns 小数部分：2026-07-12 09:34:00.1234567 → 2026-07-12 09:34:00
+                cur.modified = Some(v.split('.').next().unwrap_or(v).to_string());
             }
         } else if let Some(v) = line.strip_prefix("Folder = ") {
             cur.is_folder = v.trim() == "+";
@@ -432,12 +464,28 @@ pub fn extract(
     out_dir: &Path,
     password: Option<&str>,
     cancel: &AtomicBool,
+    on_progress: impl FnMut(u8),
+) -> Result<(), String> {
+    extract_with(exe, archive, out_dir, password, None, cancel, on_progress)
+}
+
+/// 同 [`extract`]，可指定文件名代码页参数（`-mcp=936` 等，由 [`codepage_arg`] 生成）。
+pub fn extract_with(
+    exe: &Path,
+    archive: &Path,
+    out_dir: &Path,
+    password: Option<&str>,
+    codepage: Option<&str>,
+    cancel: &AtomicBool,
     mut on_progress: impl FnMut(u8),
 ) -> Result<(), String> {
     std::fs::create_dir_all(out_dir).map_err(|e| format!("创建输出目录失败：{e}"))?;
-    let mut child = command(exe)
-        .args(["x", "-y", "-aou", "-sccUTF-8", "-bsp1", "-bso0"])
-        .arg(pw_arg(password))
+    let mut cmd = command(exe);
+    cmd.args(["x", "-y", "-aou", "-sccUTF-8", "-bsp1", "-bso0"]).arg(pw_arg(password));
+    if let Some(cp) = codepage {
+        cmd.arg(cp);
+    }
+    let mut child = cmd
         .arg(format!("-o{}", out_dir.display()))
         .arg("--")
         .arg(archive)
@@ -511,6 +559,74 @@ pub fn extract(
         Probe::NotArchive => Err("不是可识别的压缩包".into()),
         Probe::Error(m) => Err(m),
         Probe::Cancelled => Err("已取消".into()),
+    }
+}
+
+/// 文件名代码页选项 → Windows 代码页编号。`auto`（默认）/ 未知值返回 `None`，交给 7z 自动判断
+/// （有 UTF-8 标志按 UTF-8，否则按系统 OEM 代码页）。
+pub fn codepage_number(name: &str) -> Option<u32> {
+    match name.trim().to_ascii_lowercase().replace('-', "_").as_str() {
+        "utf8" | "utf_8" | "65001" => Some(65001),
+        "gbk" | "cp936" | "936" | "gb2312" => Some(936),
+        "shift_jis" | "sjis" | "cp932" | "932" => Some(932),
+        "big5" | "cp950" | "950" => Some(950),
+        "cp866" | "866" => Some(866),
+        _ => None,
+    }
+}
+
+/// 只有 ZIP 在文件名里不带编码信息、需要（也支持）`-mcp`；7z / RAR 等格式自带 Unicode 文件名，
+/// 绝不传入，避免影响其解压。`kind` 为 `7z l` 报告的 `Type`。
+pub fn codepage_arg(kind: &str, codepage: &str) -> Option<String> {
+    if !kind.eq_ignore_ascii_case("zip") {
+        return None;
+    }
+    codepage_number(codepage).map(|n| format!("-mcp={n}"))
+}
+
+/// 只提取包内选中的条目（按字面路径匹配，`-spd` 关闭通配符），保持包内目录结构。
+///
+/// 条目通过 UTF-8 列表文件传给 7z，避免 Windows 命令行长度上限；调用方负责路径安全检查。
+pub fn extract_entries(
+    exe: &Path,
+    archive: &Path,
+    out_dir: &Path,
+    entries: &[String],
+    password: Option<&str>,
+    codepage: Option<&str>,
+    cancel: Option<&AtomicBool>,
+) -> Result<(), String> {
+    if entries.is_empty() {
+        return Err("没有选择要提取的条目".into());
+    }
+    std::fs::create_dir_all(out_dir).map_err(|e| format!("创建输出目录失败：{e}"))?;
+    let list_file = std::env::temp_dir().join(format!(
+        "deepunpack-entries-{}-{}.txt",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)
+    ));
+    std::fs::write(&list_file, entries.join("\n")).map_err(|e| e.to_string())?;
+    let mut cmd = command(exe);
+    cmd.args(["x", "-y", "-aou", "-sccUTF-8", "-scsUTF-8", "-spd", "-bd"]).arg(pw_arg(password));
+    if let Some(cp) = codepage {
+        cmd.arg(cp);
+    }
+    // 注意：7z 在 `--` 之后不再展开 @列表文件，所以这里不用 `--`（压缩包是绝对路径，不会以 - 或 @ 开头）
+    cmd.arg(format!("-o{}", out_dir.display()))
+        .arg(archive)
+        .arg(format!("@{}", list_file.display()));
+    let res = run_cancellable(cmd, cancel);
+    let _ = std::fs::remove_file(&list_file);
+    match res? {
+        None => Err("已取消".into()),
+        Some((code, stdout, stderr)) => match classify(code, &stdout, &stderr) {
+            Probe::Ok if nothing_tested(&stdout) => Err("所选条目在压缩包中不存在".into()),
+            Probe::Ok => Ok(()),
+            Probe::WrongPassword => Err("密码错误".into()),
+            Probe::NotArchive => Err("不是可识别的压缩包".into()),
+            Probe::Error(m) => Err(m),
+            Probe::Cancelled => Err("已取消".into()),
+        },
     }
 }
 

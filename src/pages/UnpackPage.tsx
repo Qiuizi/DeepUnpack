@@ -12,6 +12,7 @@ import {
   KeyRound,
   Layers,
   Loader2,
+  PackageSearch,
   Play,
   RotateCcw,
   SlidersHorizontal,
@@ -23,9 +24,11 @@ import {
 import { api } from "../lib/api";
 import { cx, formatBytes, formatDuration } from "../lib/format";
 import type { useJobs } from "../lib/useJobs";
-import type { ExtractOptions, Job, JobStatus, Tools } from "../lib/types";
-import { Button, Input, Toggle } from "../components/ui";
+import { CODE_PAGES, type ExtractOptions, type Job, type JobStatus, type Tools } from "../lib/types";
+import { Button, Input, Segmented, Toggle } from "../components/ui";
+import { ArchiveBrowser } from "../components/ArchiveBrowser";
 import { t } from "../lib/i18n";
+import { tb } from "../lib/backendText";
 
 type Jobs = ReturnType<typeof useJobs>;
 
@@ -96,8 +99,21 @@ function PasswordChips({ value, onChange, placeholder, className }: { value: str
   );
 }
 
-function JobRow({ job, jobs, onOpenInBrowser }: { job: Job; jobs: Jobs; onOpenInBrowser: (roots: string[]) => void }) {
+function JobRow({
+  job,
+  jobs,
+  onOpenInBrowser,
+  options,
+  sessionPasswords,
+}: {
+  job: Job;
+  jobs: Jobs;
+  onOpenInBrowser: (roots: string[]) => void;
+  options: ExtractOptions;
+  sessionPasswords: string[];
+}) {
   const [open, setOpen] = useState(false);
+  const [peek, setPeek] = useState(false);
   const st = statusView(job);
   const r = job.report;
   const canRetry = job.status === "needPassword" || job.status === "failed" || job.status === "partial" || job.status === "cancelled";
@@ -107,7 +123,7 @@ function JobRow({ job, jobs, onOpenInBrowser }: { job: Job; jobs: Jobs; onOpenIn
   if (job.volumes > 1) meta.push(t("{0} 个分卷", job.volumes));
   if (job.status === "running" && job.depth > 0) meta.push(t("第 {0} 层", job.depth) + (job.current ? ` · ${job.current}` : ""));
   else if (r && job.status !== "queued") {
-    meta.push(r.message);
+    meta.push(tb(r.message));
     if (r.elapsedMs > 0) meta.push(formatDuration(r.elapsedMs));
   }
 
@@ -133,6 +149,11 @@ function JobRow({ job, jobs, onOpenInBrowser }: { job: Job; jobs: Jobs; onOpenIn
         </div>
         <div className={cx("tnum shrink-0 text-right text-[12.5px] font-medium", st.cls)}>{st.text}</div>
         <div className="flex min-w-[150px] shrink-0 items-center justify-end gap-0.5">
+          {job.status !== "running" && (
+            <Button size="icon-sm" variant="ghost" onClick={() => setPeek(true)} title={t("预览包内（免解压浏览，可只提取选中项）")} aria-label={t("预览包内")}>
+              <PackageSearch size={15} strokeWidth={1.75} />
+            </Button>
+          )}
           {job.status === "queued" && (
             <Button size="sm" onClick={() => jobs.runSingle(job.id)} disabled={jobs.running}>
               <Play size={12} strokeWidth={2} /> {t("解压")}
@@ -194,7 +215,7 @@ function JobRow({ job, jobs, onOpenInBrowser }: { job: Job; jobs: Jobs; onOpenIn
                     {f.needPassword ? t("缺密码") : t("失败")} · L{f.depth}
                   </span>
                   <span className="selectable min-w-0 leading-[18px] break-all text-ink-2">
-                    {f.path} — {f.reason}
+                    {f.path} — {tb(f.reason)}
                   </span>
                 </div>
               ))}
@@ -211,11 +232,22 @@ function JobRow({ job, jobs, onOpenInBrowser }: { job: Job; jobs: Jobs; onOpenIn
             {job.logs.map((l, i) => (
               <div key={i} className={cx(l.level === "error" && "text-danger", l.level === "warn" && "text-warn", l.level === "success" && "text-ok")}>
                 <span className="text-ink-3">L{l.depth} </span>
-                {l.message}
+                {tb(l.message)}
               </div>
             ))}
           </div>
         </div>
+      )}
+      {peek && (
+        <ArchiveBrowser
+          open={peek}
+          onClose={() => setPeek(false)}
+          source={job.source}
+          name={job.name}
+          options={options}
+          passwords={[...job.extraPasswords, ...sessionPasswords]}
+          onOpenInBrowser={onOpenInBrowser}
+        />
       )}
     </div>
   );
@@ -321,12 +353,13 @@ export default function UnpackPage({
         </div>
 
         {/* 轻量整理开关条 */}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-1 py-0.5">
+        <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 px-1 py-0.5">
           <Toggle checked={options.cleanupIntermediate} onChange={(v) => set("cleanupIntermediate", v)} label={t("清理中间包")} hint={t("只删除解压过程中产生的中间层压缩包，绝不删除你的原始压缩包")} />
           <Toggle checked={options.flattenSingleDir} onChange={(v) => set("flattenSingleDir", v)} label={t("展平目录")} hint="a/a/files → a/files" />
           <Toggle checked={options.removeJunk} onChange={(v) => set("removeJunk", v)} label={t("清理垃圾")} hint="__MACOSX、.DS_Store、Thumbs.db、desktop.ini" />
           <Toggle checked={options.rememberPasswords} onChange={(v) => set("rememberPasswords", v)} label={t("记住密码")} hint={t("命中的密码自动存入密码本")} />
-          <PasswordChips className="min-w-[220px] flex-1" value={sessionPasswords} onChange={setSessionPasswords} placeholder={t("候选密码，回车添加")} />
+          <Toggle checked={options.useClipboard} onChange={(v) => set("useClipboard", v)} label={t("剪贴板密码")} hint={t("解压时自动尝试剪贴板里的解压码 / 提取码")} />
+          <PasswordChips className="min-w-[170px] flex-1" value={sessionPasswords} onChange={setSessionPasswords} placeholder={t("候选密码，回车添加")} />
           <Button size="icon" variant={adv ? "secondary" : "ghost"} onClick={() => setAdv(!adv)} title={t("高级选项")}>
             <SlidersHorizontal size={15} strokeWidth={1.75} />
           </Button>
@@ -368,6 +401,18 @@ export default function UnpackPage({
                 )}
               </div>
             </div>
+            <div className="col-span-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-hairline pt-3">
+              <span className="text-[12px] text-ink-2" title={t("只对 ZIP 生效：老 ZIP 的中文 / 日文文件名乱码时，指定原始编码即可；7z / RAR 不受影响")}>
+                {t("ZIP 文件名编码")}
+              </span>
+              <Segmented
+                size="sm"
+                value={options.codePage}
+                onChange={(v) => set("codePage", v)}
+                options={CODE_PAGES.map((c) => ({ value: c.value, label: c.value === "auto" ? t("自动") : c.label }))}
+              />
+              <span className="text-[11.5px] text-ink-3">{t(CODE_PAGES.find((c) => c.value === options.codePage)?.hint ?? "")}</span>
+            </div>
           </div>
         )}
 
@@ -408,7 +453,7 @@ export default function UnpackPage({
               </Button>
             </div>
             {list.map((j) => (
-              <JobRow key={j.id} job={j} jobs={jobs} onOpenInBrowser={onOpenInBrowser} />
+              <JobRow key={j.id} job={j} jobs={jobs} onOpenInBrowser={onOpenInBrowser} options={options} sessionPasswords={sessionPasswords} />
             ))}
             <button
               onClick={() => setShowLog(!showLog)}
@@ -425,7 +470,7 @@ export default function UnpackPage({
                     <span className="text-ink-3">
                       {l.name} · L{l.depth}{" "}
                     </span>
-                    {l.message}
+                    {tb(l.message)}
                   </div>
                 ))}
               </div>

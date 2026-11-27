@@ -1,0 +1,237 @@
+{
+  "_comment": "Rust 后端中文错误 / 状态文案 → English 映射。前端 src/lib/backendText.ts 按顺序匹配（JS 正则），cargo test 会用真实的后端文案校验每条都能被翻译。",
+  "patterns": [
+    {
+      "re": "^未找到 7-Zip 引擎：.*$",
+      "en": "7-Zip engine not found: the built-in engine is missing and no system 7-Zip / NanaZip is installed. Reinstall DeepUnpack or set the 7z.exe path in Settings"
+    },
+    {
+      "re": "^密码错误$",
+      "en": "Wrong password"
+    },
+    {
+      "re": "^已取消$",
+      "en": "Cancelled"
+    },
+    {
+      "re": "^失败$",
+      "en": "Failed"
+    },
+    {
+      "re": "^文件不存在$",
+      "en": "File not found"
+    },
+    {
+      "re": "^原文件不存在$",
+      "en": "The original file no longer exists"
+    },
+    {
+      "re": "^目录不存在$",
+      "en": "Folder not found"
+    },
+    {
+      "re": "^不是可识别的压缩包$",
+      "en": "Not a recognizable archive"
+    },
+    {
+      "re": "^需要密码：所有候选密码均不正确$",
+      "en": "Password required: none of the candidate passwords worked"
+    },
+    {
+      "re": "^目标磁盘空间不足：预计需要 (.+?)，当前剩余 (.+?)（(.+)）。请清理磁盘或在「高级选项」里换一个输出位置后重试$",
+      "en": "Not enough disk space: about $1 needed, only $2 free ($3). Free up space or pick another output location in Advanced options, then retry"
+    },
+    {
+      "re": "^超出累计解压体积上限（(\\d+) GB），可在「高级选项」里调大后重试$",
+      "en": "Exceeded the total extracted size cap ($1 GB). Raise it in Advanced options and retry"
+    },
+    {
+      "re": "^超过最大递归深度 (\\d+) 层，已停止$",
+      "en": "Stopped: exceeded the maximum nesting depth of $1 layers"
+    },
+    {
+      "re": "^包含可疑路径（路径穿越）：(.+)，已拒绝解压$",
+      "en": "Refused: suspicious path (path traversal): $1"
+    },
+    {
+      "re": "^这是分卷的后续卷，请选择首卷.*$",
+      "en": "This is a later volume of a split archive. Please pick the first volume (.001 / .part1.rar / .rar)"
+    },
+    {
+      "re": "^无法启动 7z：(.+)$",
+      "en": "Could not start 7z: $1"
+    },
+    {
+      "re": "^创建输出目录失败：(.+)$",
+      "en": "Failed to create the output folder: $1"
+    },
+    {
+      "re": "^7z 退出码 (.+)$",
+      "en": "7z exit code $1"
+    },
+    {
+      "re": "^没有选择要提取的条目$",
+      "en": "Nothing selected to extract"
+    },
+    {
+      "re": "^所选条目在压缩包中不存在$",
+      "en": "The selected entries do not exist in this archive"
+    },
+    {
+      "re": "^完成：解开 (\\d+) 层 / (\\d+) 个压缩包，得到 (\\d+) 个文件$",
+      "en": "Done: $1 layer(s) / $2 archive(s) unpacked, $3 file(s)"
+    },
+    {
+      "re": "^部分完成：(\\d+) 个包失败（(.*)）$",
+      "en": "Partially done: $1 archive(s) failed ($2)"
+    },
+    {
+      "re": "^(\\d+) 个包需要密码，补充密码后可一键重试$",
+      "en": "$1 archive(s) need a password. Add one and retry"
+    },
+    {
+      "re": "^第 (\\d+) 层：解压 (.+)$",
+      "en": "Layer $1: extracting $2"
+    },
+    {
+      "re": "^检测到加密，尝试 (\\d+) 个候选密码…$",
+      "en": "Encrypted. Trying $1 candidate password(s)…"
+    },
+    {
+      "re": "^密码命中（剪贴板，第 (\\d+) 个候选）$",
+      "en": "Password matched from the clipboard (candidate #$1)"
+    },
+    {
+      "re": "^密码命中（第 (\\d+) 个候选）$",
+      "en": "Password matched (candidate #$1)"
+    },
+    {
+      "re": "^已清理中间层：(.+)$",
+      "en": "Removed intermediate archive: $1"
+    },
+    {
+      "re": "^扩展名为 (.+)，魔数识别为 (.+)，按压缩包处理$",
+      "en": "Extension is $1 but the magic bytes say $2, treating it as an archive"
+    },
+    {
+      "re": "^已移除 (\\d+) 个符号链接（防止路径逃逸）$",
+      "en": "Removed $1 symlink(s) to prevent path escape"
+    },
+    {
+      "re": "^检测到自引用/重复的压缩包，已跳过：(.+)$",
+      "en": "Skipped a self-referencing / duplicate archive: $1"
+    },
+    {
+      "re": "^重试：(.+)$",
+      "en": "Retry: $1"
+    },
+    {
+      "re": "^(.+)：(需要密码：.+|超过最大递归深度.+|包含可疑路径.+|超出累计解压体积上限.+|目标磁盘空间不足.+|密码错误|不是可识别的压缩包|无法启动 7z：.+|7z 退出码 .+)$",
+      "en": "$1: $2"
+    },
+    {
+      "re": "^文件名为空$",
+      "en": "File name is empty"
+    },
+    {
+      "re": "^“(.+)” 是 Windows 保留名$",
+      "en": "“$1” is a reserved name on Windows"
+    },
+    {
+      "re": "^包含非法字符 “(.+)”$",
+      "en": "Contains an invalid character “$1”"
+    },
+    {
+      "re": "^不能以空格或点结尾$",
+      "en": "Cannot end with a space or a dot"
+    },
+    {
+      "re": "^文件名过长（>255）$",
+      "en": "File name is too long (>255)"
+    },
+    {
+      "re": "^与本批次其他文件重名$",
+      "en": "Same name as another file in this batch"
+    },
+    {
+      "re": "^已存在同名文件$",
+      "en": "A file with this name already exists"
+    },
+    {
+      "re": "^正则表达式无效：([\\s\\S]+)$",
+      "en": "Invalid regular expression: $1"
+    },
+    {
+      "re": "^存在冲突，已取消执行：(.+) → (.+)（(.+)）$",
+      "en": "Conflict, nothing was renamed: $1 → $2 ($3)"
+    },
+    {
+      "re": "^没有可撤销的操作$",
+      "en": "Nothing to undo"
+    },
+    {
+      "re": "^原位置已被占用：(.+)$",
+      "en": "The original location is taken: $1"
+    },
+    {
+      "re": "^目标已存在：(.+)$",
+      "en": "Target already exists: $1"
+    },
+    {
+      "re": "^找不到 (.+)$",
+      "en": "Not found: $1"
+    },
+    {
+      "re": "^批量重命名 (\\d+) 个文件$",
+      "en": "Batch rename of $1 file(s)"
+    },
+    {
+      "re": "^重命名 (.+) → (.+)$",
+      "en": "Rename $1 → $2"
+    },
+    {
+      "re": "^按类型归类 (\\d+) 个文件$",
+      "en": "Organize $1 file(s) by type"
+    },
+    {
+      "re": "^移动 (\\d+) 个文件到 (.+)$",
+      "en": "Move $1 file(s) to $2"
+    },
+    {
+      "re": "^看起来是二进制文件，无法以文本预览$",
+      "en": "Looks like a binary file and can't be previewed as text"
+    },
+    {
+      "re": "^右键菜单仅支持 Windows$",
+      "en": "The context menu is only available on Windows"
+    },
+    {
+      "re": "^写入注册表失败：(.+)$",
+      "en": "Failed to write the registry: $1"
+    },
+    {
+      "re": "^删除注册表项失败：(.+)$",
+      "en": "Failed to delete the registry key: $1"
+    },
+    {
+      "re": "^DPAPI 加密失败：(.+)$",
+      "en": "DPAPI encryption failed: $1"
+    },
+    {
+      "re": "^DPAPI 解密失败：(.+)$",
+      "en": "DPAPI decryption failed: $1"
+    },
+    {
+      "re": "^密码本内容损坏$",
+      "en": "The password book is corrupted"
+    },
+    {
+      "re": "^密码本文件格式无法识别$",
+      "en": "Unrecognized password book format"
+    },
+    {
+      "re": "^不支持的密码本版本：(.+)$",
+      "en": "Unsupported password book version: $1"
+    }
+  ]
+}

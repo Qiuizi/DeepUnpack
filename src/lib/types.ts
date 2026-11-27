@@ -8,7 +8,22 @@ export interface ExtractOptions {
   removeJunk: boolean;
   rememberPasswords: boolean;
   outputRoot: string | null;
+  /** 解压时自动尝试剪贴板里的解压码 */
+  useClipboard: boolean;
+  /** ZIP 文件名代码页 */
+  codePage: CodePage;
 }
+
+/** ZIP 文件名代码页：auto 交给 7-Zip 判断（UTF-8 标志 / 系统 OEM 代码页） */
+export type CodePage = "auto" | "utf8" | "gbk" | "shift_jis" | "big5" | "cp866";
+export const CODE_PAGES: { value: CodePage; label: string; hint: string }[] = [
+  { value: "auto", label: "自动", hint: "UTF-8 / OEM" },
+  { value: "utf8", label: "UTF-8", hint: "65001" },
+  { value: "gbk", label: "GBK", hint: "936 · 简体中文" },
+  { value: "shift_jis", label: "Shift-JIS", hint: "932 · 日本語" },
+  { value: "big5", label: "Big5", hint: "950 · 繁體中文" },
+  { value: "cp866", label: "CP866", hint: "866 · Кириллица" },
+];
 
 export const DEFAULT_OPTIONS: ExtractOptions = {
   maxDepth: 10,
@@ -19,6 +34,8 @@ export const DEFAULT_OPTIONS: ExtractOptions = {
   removeJunk: true,
   rememberPasswords: true,
   outputRoot: null,
+  useClipboard: true,
+  codePage: "auto",
 };
 
 export interface FailedItem {
@@ -135,6 +152,8 @@ export interface RenameRules {
   caseMode: "keep" | "lower" | "upper" | "title";
   extMode: "keep" | "lower" | "upper" | "custom";
   customExt: string;
+  /** 修复文件名乱码：原始编码（"" = 关闭），先于其他规则执行 */
+  fixEncoding: "" | "gbk" | "shift_jis" | "big5" | "utf8";
 }
 
 export const DEFAULT_RULES: RenameRules = {
@@ -148,6 +167,7 @@ export const DEFAULT_RULES: RenameRules = {
   caseMode: "keep",
   extMode: "keep",
   customExt: "",
+  fixEncoding: "",
 };
 
 export interface PreviewItem {
@@ -217,4 +237,38 @@ export interface ContextMenuStatus {
   command: string | null;
   upToDate: boolean;
   exePath: string;
+}
+
+// ---------------- 免解压浏览 ----------------
+
+export interface ArchiveEntry {
+  path: string;
+  size: number;
+  isDir: boolean;
+  modified: string | null;
+  encrypted: boolean;
+}
+
+export type PasswordStatus = "none" | "found" | "missing";
+
+export interface InspectResult {
+  source: string;
+  kind: string;
+  entries: ArchiveEntry[];
+  fileCount: number;
+  dirCount: number;
+  totalSize: number;
+  encrypted: boolean;
+  headersEncrypted: boolean;
+  passwordStatus: PasswordStatus;
+  password: string | null;
+  fromClipboard: boolean;
+  codePageArg: string | null;
+}
+
+export interface ExtractEntriesResult {
+  outputDir: string;
+  filesCount: number;
+  totalBytes: number;
+  files: string[];
 }

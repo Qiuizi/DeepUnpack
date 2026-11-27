@@ -2,7 +2,7 @@
 
 use deep_unpack_lib::detect;
 use deep_unpack_lib::extractor::{self, ExtractCtx, ExtractEvent, ExtractOptions, JobStatus};
-use deep_unpack_lib::{batch, journal, renamer, sevenzip};
+use deep_unpack_lib::{batch, browse, journal, mojibake, renamer, sevenzip};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -73,6 +73,7 @@ fn e2e_three_layer_encrypted_disguised() {
     let ctx = ExtractCtx {
         seven_zip: exe.clone(),
         session_passwords: vec!["wrong-1".into(), "one".into()],
+        clipboard_passwords: vec![],
         book_passwords: vec!["nope".into(), "two".into()],
         cancel: &NO_CANCEL,
     };
@@ -115,6 +116,7 @@ fn e2e_keep_intermediate_when_cleanup_off() {
     let ctx = ExtractCtx {
         seven_zip: exe,
         session_passwords: vec!["one".into(), "two".into()],
+        clipboard_passwords: vec![],
         book_passwords: vec![],
         cancel: &NO_CANCEL,
     };
@@ -148,6 +150,7 @@ fn e2e_size_cap_does_not_double_count_intermediate() {
     let ctx = ExtractCtx {
         seven_zip: exe.clone(),
         session_passwords: vec!["outer-pw".into(), "inner-pw".into()],
+        clipboard_passwords: vec![],
         book_passwords: vec![],
         cancel: &NO_CANCEL,
     };
@@ -177,7 +180,7 @@ fn e2e_need_password_then_retry() {
     let tmp = tempfile::tempdir().unwrap();
     let outer = build_nested(tmp.path(), &exe);
     // 只给第一层密码：第二层应被隔离为“需要密码”，流程不中断
-    let ctx = ExtractCtx { seven_zip: exe.clone(), session_passwords: vec!["one".into()], book_passwords: vec![], cancel: &NO_CANCEL };
+    let ctx = ExtractCtx { seven_zip: exe.clone(), session_passwords: vec!["one".into()], clipboard_passwords: vec![], book_passwords: vec![], cancel: &NO_CANCEL };
     let opts = ExtractOptions::default();
     let r1 = extractor::extract_deep(&outer, &opts, &ctx, &mut |_| {});
     assert_eq!(r1.status, JobStatus::NeedPassword, "{}", r1.message);
@@ -186,7 +189,7 @@ fn e2e_need_password_then_retry() {
     let out = PathBuf::from(r1.output_dir.clone().unwrap());
 
     // 补充密码后一键重试
-    let ctx2 = ExtractCtx { seven_zip: exe, session_passwords: vec!["two".into()], book_passwords: vec![], cancel: &NO_CANCEL };
+    let ctx2 = ExtractCtx { seven_zip: exe, session_passwords: vec!["two".into()], clipboard_passwords: vec![], book_passwords: vec![], cancel: &NO_CANCEL };
     let r2 = extractor::retry_items(&outer, &out, &r1.failed, &opts, &ctx2, &mut |_| {});
     assert_eq!(r2.status, JobStatus::Success, "{}", r2.message);
     let secret = find_file(&out, "secret.txt").expect("重试后应解出 secret.txt");
@@ -200,7 +203,7 @@ fn e2e_top_level_wrong_password_isolated() {
     let exe = seven_zip();
     let tmp = tempfile::tempdir().unwrap();
     let outer = build_nested(tmp.path(), &exe);
-    let ctx = ExtractCtx { seven_zip: exe, session_passwords: vec!["bad".into()], book_passwords: vec![], cancel: &NO_CANCEL };
+    let ctx = ExtractCtx { seven_zip: exe, session_passwords: vec!["bad".into()], clipboard_passwords: vec![], book_passwords: vec![], cancel: &NO_CANCEL };
     let r = extractor::extract_deep(&outer, &ExtractOptions::default(), &ctx, &mut |_| {});
     assert_eq!(r.status, JobStatus::NeedPassword);
     assert!(r.output_dir.is_none());
@@ -236,7 +239,7 @@ fn e2e_split_volumes_real() {
     assert_eq!(detect::volume_siblings(&entries[0]).len(), vols.len());
     assert_eq!(detect::scan_archives(work, true).len(), 1);
 
-    let ctx = ExtractCtx { seven_zip: exe, session_passwords: vec![], book_passwords: vec![], cancel: &NO_CANCEL };
+    let ctx = ExtractCtx { seven_zip: exe, session_passwords: vec![], clipboard_passwords: vec![], book_passwords: vec![], cancel: &NO_CANCEL };
     let r = extractor::extract_deep(&entries[0], &ExtractOptions::default(), &ctx, &mut |_| {});
     assert_eq!(r.status, JobStatus::Success, "{}", r.message);
     let out = PathBuf::from(r.output_dir.unwrap());
@@ -474,6 +477,7 @@ fn e2e_bundled_engine_detected_and_extracts() {
     let ctx = ExtractCtx {
         seven_zip: bundled.clone(),
         session_passwords: vec!["one".into()],
+        clipboard_passwords: vec![],
         book_passwords: vec!["two".into()],
         cancel: &NO_CANCEL,
     };
@@ -482,4 +486,225 @@ fn e2e_bundled_engine_detected_and_extracts() {
     assert_eq!(report.layers, 3);
     let out = PathBuf::from(report.output_dir.unwrap());
     assert!(find_file(&out, "secret.txt").is_some());
+}
+
+// ---------------- v0.2.0：免解压浏览 / 精准提取 / 文件名代码页 ----------------
+
+fn entry_path(r: &browse::InspectResult, name: &str) -> String {
+    r.entries
+        .iter()
+        .find(|e| !e.is_dir && e.path.replace('\\', "/").ends_with(name))
+        .map(|e| e.path.clone())
+        .unwrap_or_else(|| panic!("包内应有 {name}：{:?}", r.entries))
+}
+
+/// 构造 browse.zip（ZipCrypto 密码 pw1）：docs/a.txt、docs/sub/b.txt、video.bin
+fn build_browse_zip(work: &Path, exe: &Path) -> PathBuf {
+    let stage = work.join("browse-stage");
+    fs::create_dir_all(stage.join("docs").join("sub")).unwrap();
+    fs::write(stage.join("docs").join("a.txt"), "A").unwrap();
+    fs::write(stage.join("docs").join("sub").join("b.txt"), "B 内容").unwrap();
+    fs::write(stage.join("video.bin"), vec![7u8; 64 * 1024]).unwrap();
+    let zip = work.join("browse.zip");
+    sevenzip::create(exe, &zip, &[&stage.join("docs"), &stage.join("video.bin")], Some("pw1"), &["-tzip"]).unwrap();
+    fs::remove_dir_all(&stage).unwrap();
+    zip
+}
+
+#[test]
+fn e2e_inspect_encrypted_zip_lists_without_extracting_and_finds_password() {
+    let exe = seven_zip();
+    let tmp = tempfile::tempdir().unwrap();
+    let zip = build_browse_zip(tmp.path(), &exe);
+    let clip = vec!["pw1".to_string()];
+    let cands = vec!["wrong".to_string(), "pw1".to_string()];
+    let r = browse::inspect(&exe, &zip, &cands, &clip, "auto", Some(&NO_CANCEL)).unwrap();
+    assert_eq!(r.password_status, browse::PasswordStatus::Found);
+    assert_eq!(r.password.as_deref(), Some("pw1"));
+    assert!(r.from_clipboard, "命中的密码来自剪贴板候选");
+    assert!(r.encrypted && !r.headers_encrypted);
+    assert_eq!(r.file_count, 3);
+    assert!(r.dir_count >= 1);
+    assert_eq!(r.total_size, 1 + "B 内容".len() as u64 + 64 * 1024);
+    assert!(r.entries.iter().any(|e| e.is_dir && e.path == "docs"));
+    // 浏览不会在磁盘上产生任何解压结果
+    assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 1);
+
+    // 密码都不对：仍然能看到目录（文件头未加密），状态为 Missing
+    let r2 = browse::inspect(&exe, &zip, &["nope".to_string()], &[], "auto", Some(&NO_CANCEL)).unwrap();
+    assert_eq!(r2.password_status, browse::PasswordStatus::Missing);
+    assert_eq!(r2.file_count, 3);
+}
+
+#[test]
+fn e2e_extract_only_selected_entries() {
+    let exe = seven_zip();
+    let tmp = tempfile::tempdir().unwrap();
+    let zip = build_browse_zip(tmp.path(), &exe);
+    let r = browse::inspect(&exe, &zip, &["pw1".to_string()], &[], "auto", Some(&NO_CANCEL)).unwrap();
+    let b = entry_path(&r, "sub/b.txt");
+
+    // 单文件
+    let res = browse::extract_selected(&exe, &zip, &[b.clone()], None, None, Some("pw1"), "auto", Some(&NO_CANCEL)).unwrap();
+    let out = PathBuf::from(&res.output_dir);
+    assert_eq!(out, tmp.path().join("browse"));
+    assert_eq!(res.files_count, 1);
+    assert_eq!(fs::read_to_string(out.join("docs").join("sub").join("b.txt")).unwrap(), "B 内容");
+    assert!(!out.join("video.bin").exists());
+    assert!(!out.join("docs").join("a.txt").exists());
+
+    // 选中整个文件夹 + 另一个文件，输出到指定目录
+    let dest = tmp.path().join("picked");
+    let res2 = browse::extract_selected(&exe, &zip, &["docs".into(), entry_path(&r, "video.bin")], Some(&dest), None, Some("pw1"), "auto", Some(&NO_CANCEL)).unwrap();
+    assert_eq!(res2.files_count, 3);
+    assert!(dest.join("docs").join("a.txt").is_file() && dest.join("video.bin").is_file());
+
+    // 原始压缩包永不删除
+    assert!(zip.is_file());
+}
+
+#[test]
+fn e2e_extract_selected_rejects_traversal_wrong_password_and_missing() {
+    let exe = seven_zip();
+    let tmp = tempfile::tempdir().unwrap();
+    let zip = build_browse_zip(tmp.path(), &exe);
+    let e = browse::extract_selected(&exe, &zip, &["..\\evil.txt".into()], None, None, Some("pw1"), "auto", None).unwrap_err();
+    assert!(e.contains("路径穿越"), "{e}");
+    let e = browse::extract_selected(&exe, &zip, &["nope.txt".into()], None, None, Some("pw1"), "auto", None).unwrap_err();
+    assert!(e.contains("不存在"), "{e}");
+    let e = browse::extract_selected(&exe, &zip, &[], None, None, Some("pw1"), "auto", None).unwrap_err();
+    assert!(e.contains("没有选择"), "{e}");
+    let r = browse::inspect(&exe, &zip, &["pw1".to_string()], &[], "auto", None).unwrap();
+    let e = browse::extract_selected(&exe, &zip, &[entry_path(&r, "a.txt")], None, None, Some("bad"), "auto", None).unwrap_err();
+    assert_eq!(e, "密码错误");
+    // 失败时不留下空的输出目录
+    assert!(!tmp.path().join("browse").exists());
+}
+
+#[test]
+fn e2e_inspect_header_encrypted_7z() {
+    let exe = seven_zip();
+    let tmp = tempfile::tempdir().unwrap();
+    let f = tmp.path().join("inner.txt");
+    fs::write(&f, "hidden").unwrap();
+    let a = tmp.path().join("hidden.7z");
+    sevenzip::create(&exe, &a, &[&f], Some("h3"), &["-t7z", "-mhe=on"]).unwrap();
+    let miss = browse::inspect(&exe, &a, &["x".into()], &[], "auto", None).unwrap();
+    assert_eq!(miss.password_status, browse::PasswordStatus::Missing);
+    assert!(miss.headers_encrypted && miss.entries.is_empty());
+    let ok = browse::inspect(&exe, &a, &["x".into(), "h3".into()], &[], "auto", None).unwrap();
+    assert_eq!(ok.password_status, browse::PasswordStatus::Found);
+    assert_eq!(ok.entries.len(), 1);
+    assert_eq!(ok.entries[0].path, "inner.txt");
+    // 不是压缩包
+    let txt = tmp.path().join("plain.txt");
+    fs::write(&txt, "hello").unwrap();
+    assert_eq!(browse::inspect(&exe, &txt, &[], &[], "auto", None).unwrap_err(), "不是可识别的压缩包");
+}
+
+fn crc32(data: &[u8]) -> u32 {
+    let mut c = 0xFFFF_FFFFu32;
+    for &b in data {
+        c ^= b as u32;
+        for _ in 0..8 {
+            c = if c & 1 != 0 { (c >> 1) ^ 0xEDB8_8320 } else { c >> 1 };
+        }
+    }
+    !c
+}
+
+/// 手工构造「国内老 ZIP」：MS-DOS 创建、无 UTF-8 标志、文件名是原始 GBK 字节（stored，无压缩）。
+fn make_legacy_zip(path: &Path, name_bytes: &[u8], content: &[u8]) {
+    let crc = crc32(content);
+    let mut z: Vec<u8> = Vec::new();
+    let le16 = |v: &mut Vec<u8>, x: u16| v.extend_from_slice(&x.to_le_bytes());
+    let le32 = |v: &mut Vec<u8>, x: u32| v.extend_from_slice(&x.to_le_bytes());
+    // local file header
+    le32(&mut z, 0x0403_4b50);
+    for x in [20u16, 0, 0, 0, 0x21] {
+        le16(&mut z, x);
+    }
+    for x in [crc, content.len() as u32, content.len() as u32] {
+        le32(&mut z, x);
+    }
+    le16(&mut z, name_bytes.len() as u16);
+    le16(&mut z, 0);
+    z.extend_from_slice(name_bytes);
+    z.extend_from_slice(content);
+    // central directory
+    let cd_off = z.len() as u32;
+    le32(&mut z, 0x0201_4b50);
+    for x in [20u16, 20, 0, 0, 0, 0x21] {
+        le16(&mut z, x);
+    }
+    for x in [crc, content.len() as u32, content.len() as u32] {
+        le32(&mut z, x);
+    }
+    for x in [name_bytes.len() as u16, 0, 0, 0, 0] {
+        le16(&mut z, x);
+    }
+    le32(&mut z, 0);
+    le32(&mut z, 0);
+    z.extend_from_slice(name_bytes);
+    let cd_size = z.len() as u32 - cd_off;
+    // end of central directory
+    le32(&mut z, 0x0605_4b50);
+    for x in [0u16, 0, 1, 1] {
+        le16(&mut z, x);
+    }
+    le32(&mut z, cd_size);
+    le32(&mut z, cd_off);
+    le16(&mut z, 0);
+    fs::write(path, z).unwrap();
+}
+
+#[test]
+fn e2e_zip_codepage_gbk_names_and_mojibake_fix() {
+    let exe = seven_zip();
+    let tmp = tempfile::tempdir().unwrap();
+    // 「中文资料.txt」的 GBK 字节
+    let mut name = vec![0xD6, 0xD0, 0xCE, 0xC4, 0xD7, 0xCA, 0xC1, 0xCF];
+    name.extend_from_slice(b".txt");
+    let zip = tmp.path().join("legacy.zip");
+    make_legacy_zip(&zip, &name, b"gbk name");
+
+    let gbk = sevenzip::list_with(&exe, &zip, None, Some("-mcp=936")).unwrap();
+    assert_eq!(gbk.kind, "zip");
+    assert_eq!(gbk.files[0].path, "中文资料.txt");
+    // 按 CP437 读出来就是典型乱码，可以用「修复文件名乱码」还原
+    let garbled = sevenzip::list_with(&exe, &zip, None, Some("-mcp=437")).unwrap().files[0].path.clone();
+    assert_ne!(garbled, "中文资料.txt");
+    assert_eq!(mojibake::fix_mojibake(&garbled, "gbk").as_deref(), Some("中文资料.txt"));
+
+    // 解到底时指定 gbk 代码页 → 文件名正确
+    let opts = ExtractOptions { code_page: "gbk".into(), ..Default::default() };
+    let ctx = ExtractCtx { seven_zip: exe.clone(), session_passwords: vec![], clipboard_passwords: vec![], book_passwords: vec![], cancel: &NO_CANCEL };
+    let r = extractor::extract_deep(&zip, &opts, &ctx, &mut |_| {});
+    assert_eq!(r.status, JobStatus::Success, "{}", r.message);
+    assert!(find_file(Path::new(r.output_dir.as_ref().unwrap()), "中文资料.txt").is_some());
+
+    // 浏览时同样生效
+    let ins = browse::inspect(&exe, &zip, &[], &[], "gbk", None).unwrap();
+    assert_eq!(ins.code_page_arg.as_deref(), Some("-mcp=936"));
+    assert_eq!(ins.entries[0].path, "中文资料.txt");
+}
+
+#[test]
+fn e2e_codepage_never_breaks_7z() {
+    let exe = seven_zip();
+    let tmp = tempfile::tempdir().unwrap();
+    let outer = build_nested(tmp.path(), &exe);
+    // 代码页选项只对 ZIP 生效；7z / 伪装 zip / 头加密 7z 的多层嵌套仍然一次解到底
+    let opts = ExtractOptions { code_page: "shift_jis".into(), ..Default::default() };
+    let ctx = ExtractCtx { seven_zip: exe, session_passwords: vec!["one".into(), "two".into()], clipboard_passwords: vec!["three".into()], book_passwords: vec![], cancel: &NO_CANCEL };
+    let mut logs = Vec::new();
+    let r = extractor::extract_deep(&outer, &opts, &ctx, &mut |e| logs.push(e.message));
+    assert_eq!(r.status, JobStatus::Success, "{}", r.message);
+    assert!(find_file(Path::new(r.output_dir.as_ref().unwrap()), "secret.txt").is_some());
+    assert_eq!(sevenzip::codepage_arg("7z", "gbk"), None);
+    assert_eq!(sevenzip::codepage_arg("Rar5", "gbk"), None);
+    assert_eq!(sevenzip::codepage_arg("zip", "auto"), None);
+    assert_eq!(sevenzip::codepage_arg("zip", "big5").as_deref(), Some("-mcp=950"));
+    assert_eq!(sevenzip::codepage_arg("zip", "cp866").as_deref(), Some("-mcp=866"));
+    assert_eq!(sevenzip::codepage_arg("zip", "utf8").as_deref(), Some("-mcp=65001"));
 }

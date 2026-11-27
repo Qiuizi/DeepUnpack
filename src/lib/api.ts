@@ -1,14 +1,17 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { isDemo } from "./env";
 import { demoFileSrc, demoInvoke } from "./demo";
+import { translateBackend } from "./backendText";
 import type {
   BatchResult,
   ContextMenuStatus,
   DeleteResult,
+  ExtractEntriesResult,
   ExtractOptions,
   ExtractReport,
   FailedItem,
   InputItem,
+  InspectResult,
   JournalEntry,
   PasswordEntry,
   PreviewItem,
@@ -37,6 +40,9 @@ export const api = {
   retryJob: (jobId: string, source: string, outputDir: string, items: FailedItem[], options: ExtractOptions, passwords: string[]) =>
     call<ExtractReport>("retry_job", { jobId, source, outputDir, items, options, passwords }),
   cancelExtract: () => call<void>("cancel_extract"),
+  inspectArchive: (source: string, passwords: string[], options: ExtractOptions) => call<InspectResult>("inspect_archive", { source, passwords, options }),
+  extractArchiveEntries: (source: string, entries: string[], outputDir: string | null, password: string | null, options: ExtractOptions) =>
+    call<ExtractEntriesResult>("extract_archive_entries", { source, entries, outputDir, password, options }),
   listPasswords: () => call<PasswordEntry[]>("list_passwords"),
   addPasswords: (text: string) => call<number>("add_passwords", { text }),
   removePassword: (password: string) => call<void>("remove_password", { password }),
@@ -70,8 +76,12 @@ export function fileSrc(path: string): string {
 export const REPO_URL = "https://github.com/Qiuizi/DeepUnpack";
 export const WEBSITE_URL = "https://deepunpack.vercel.app";
 
+export const RELEASES_URL = `${REPO_URL}/releases`;
+export const LATEST_RELEASE_URL = `${REPO_URL}/releases/latest`;
+
+/** 错误对象 → 文案（后端的中文错误会按当前界面语言翻译） */
 export function errText(e: unknown): string {
-  if (typeof e === "string") return e;
-  if (e instanceof Error) return e.message;
+  if (typeof e === "string") return translateBackend(e);
+  if (e instanceof Error) return translateBackend(e.message);
   return JSON.stringify(e);
 }

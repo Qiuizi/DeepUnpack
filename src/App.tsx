@@ -8,7 +8,7 @@ import { api, errText, OPEN_PATHS_EVENT } from "./lib/api";
 import { cx } from "./lib/format";
 import { useJobs } from "./lib/useJobs";
 import { demoRenamePaths, demoSessionPasswords, DEMO_ROOT } from "./lib/demo";
-import { demoPage, isDemo, isTauri } from "./lib/env";
+import { demoPage, demoTour, isDemo, isTauri } from "./lib/env";
 import { useTheme, type ThemeMode } from "./lib/theme";
 import { DEFAULT_OPTIONS, type ExtractOptions, type Tools } from "./lib/types";
 import { Segmented, useToast } from "./components/ui";
@@ -18,6 +18,8 @@ import UnpackPage from "./pages/UnpackPage";
 import BrowsePage from "./pages/BrowsePage";
 import RenamePage from "./pages/RenamePage";
 import { t, useI18n } from "./lib/i18n";
+import pkg from "../package.json";
+import { checkForUpdate, getAutoCheck } from "./lib/updater";
 
 export type Tab = "unpack" | "browse" | "rename";
 
@@ -110,6 +112,19 @@ export default function App() {
       .catch(() => {});
   }, []);
 
+  // 启动后静默检查一次更新（失败 / 离线时不打扰）
+  useEffect(() => {
+    if (!isTauri || !getAutoCheck()) return;
+    const id = setTimeout(() => {
+      checkForUpdate(pkg.version)
+        .then((u) => {
+          if (u.hasUpdate) toast({ kind: "info", text: t("发现新版本 v{0}", u.latest), action: { label: t("查看"), run: () => setShowSettings(true) } });
+        })
+        .catch(() => {});
+    }, 4000);
+    return () => clearTimeout(id);
+  }, [toast]);
+
   // 全局拖放：按当前页面分发
   const tabRef = useRef(tab);
   tabRef.current = tab;
@@ -145,6 +160,21 @@ export default function App() {
     const un = listen<string[]>(OPEN_PATHS_EVENT, (ev) => enqueue(ev.payload ?? []));
     return () => {
       un.then((f) => f());
+    };
+  }, [jobs.addPaths]);
+
+  // 实操动图录制：由 Playwright 脚本模拟「拖入」（仅 ?demo=tour）
+  useEffect(() => {
+    if (!demoTour) return;
+    const w = window as unknown as { __demoDrop?: (paths: string[]) => Promise<void> };
+    w.__demoDrop = async (paths: string[]) => {
+      setDragging(true);
+      await new Promise((r) => setTimeout(r, 650));
+      setDragging(false);
+      await jobs.addPaths(paths);
+    };
+    return () => {
+      delete w.__demoDrop;
     };
   }, [jobs.addPaths]);
 
@@ -231,7 +261,16 @@ export default function App() {
       </main>
 
       <PasswordDialog open={showPw} onClose={() => setShowPw(false)} />
-      <SettingsDialog open={showSettings} onClose={() => setShowSettings(false)} tools={tools} onChanged={refreshTools} theme={theme} setTheme={setTheme} />
+      <SettingsDialog
+        open={showSettings}
+        onClose={() => setShowSettings(false)}
+        tools={tools}
+        onChanged={refreshTools}
+        theme={theme}
+        setTheme={setTheme}
+        options={options}
+        setOptions={updateOptions}
+      />
     </div>
   );
 }

@@ -15,3 +15,6 @@ export const demoPage: DemoPage | null = isDemo
   : null;
 
 export const demoTheme = isDemo ? (qs.get("theme") as "light" | "dark" | null) : null;
+
+/** 演示「实操动图」模式（?demo=tour）：空队列开场，由录制脚本驱动拖入 → 解到底 → 包内预览 → 重命名。 */
+export const demoTour = isDemo && qs.get("demo") === "tour";

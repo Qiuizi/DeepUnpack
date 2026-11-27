@@ -39,6 +39,8 @@ pub struct RenameRules {
     /// keep | lower | upper | custom
     pub ext_mode: String,
     pub custom_ext: String,
+    /// 修复文件名乱码："" 关闭；gbk / shift_jis / big5 / utf8 为原始编码（先于其他规则执行）
+    pub fix_encoding: String,
 }
 
 impl Default for RenameRules {
@@ -54,6 +56,7 @@ impl Default for RenameRules {
             case_mode: "keep".into(),
             ext_mode: "keep".into(),
             custom_ext: String::new(),
+            fix_encoding: String::new(),
         }
     }
 }
@@ -120,6 +123,12 @@ fn title_case(s: &str) -> String {
 
 /// 按规则计算第 index 个文件的新名字。
 pub fn apply_rules(name: &str, index: usize, rules: &RenameRules) -> Result<String, String> {
+    let fixed = if rules.fix_encoding.trim().is_empty() {
+        None
+    } else {
+        crate::mojibake::fix_mojibake(name, &rules.fix_encoding)
+    };
+    let name = fixed.as_deref().unwrap_or(name);
     let (mut stem, ext) = split_name(name);
     if !rules.find.is_empty() {
         if rules.use_regex {
@@ -296,6 +305,18 @@ mod tests {
         r.find.clear();
         r.case_mode = "title".into();
         assert_eq!(apply_rules("hello world.TXT", 0, &r).unwrap(), "Hello World.txt");
+    }
+
+    #[test]
+    fn fix_encoding_rule_runs_before_other_rules() {
+        let mut r = RenameRules::default();
+        r.fix_encoding = "gbk".into();
+        assert_eq!(apply_rules("╓╨╬─.TXT", 0, &r).unwrap(), "中文.TXT");
+        r.ext_mode = "lower".into();
+        r.prefix = "fixed_".into();
+        assert_eq!(apply_rules("ÖÐÎÄ.TXT", 0, &r).unwrap(), "fixed_中文.txt");
+        // 正常文件名不受影响
+        assert_eq!(apply_rules("readme.TXT", 0, &r).unwrap(), "fixed_readme.txt");
     }
 
     #[test]

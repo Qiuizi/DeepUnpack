@@ -1,10 +1,13 @@
 //! DeepUnpack · 解到底 —— Tauri 后端入口与命令。
 
 pub mod batch;
+pub mod browse;
+pub mod clipboard;
 pub mod detect;
 pub mod extractor;
 pub mod files;
 pub mod journal;
+pub mod mojibake;
 pub mod passwords;
 pub mod renamer;
 pub mod sevenzip;
@@ -166,13 +169,23 @@ struct JobEvent {
     event: ExtractEvent,
 }
 
-fn make_ctx_parts(app: &AppHandle, passwords: Vec<String>) -> Result<(PathBuf, Vec<String>, Vec<String>), String> {
+const ENGINE_MISSING: &str = "未找到 7-Zip 引擎：内置引擎缺失且系统未安装 7-Zip / NanaZip，请重新安装 DeepUnpack 或在设置里指定 7z.exe 路径";
+
+struct CtxParts {
+    exe: PathBuf,
+    session: Vec<String>,
+    clipboard: Vec<String>,
+    book: Vec<String>,
+}
+
+fn make_ctx_parts(app: &AppHandle, passwords: Vec<String>, use_clipboard: bool) -> Result<CtxParts, String> {
     let s = load_settings(app);
-    let exe = sevenzip::detect(Some(&s.seven_zip_path))
-        .ok_or_else(|| "未找到 7-Zip 引擎：内置引擎缺失且系统未安装 7-Zip / NanaZip，请重新安装 DeepUnpack 或在设置里指定 7z.exe 路径".to_string())?;
+    let exe = sevenzip::detect(Some(&s.seven_zip_path)).ok_or_else(|| ENGINE_MISSING.to_string())?;
     let book = passwords::PasswordBook::load(&book_path(app)).ordered();
     let session: Vec<String> = passwords.into_iter().flat_map(|p| passwords::split_candidates(&p)).collect();
-    Ok((exe, session, book))
+    // 任务开始时读一次剪贴板（网页上刚复制的解压码 / 提取码）
+    let clipboard = if use_clipboard { clipboard::candidates() } else { vec![] };
+    Ok(CtxParts { exe, session, clipboard, book })
 }
 
 fn remember(app: &AppHandle, report: &ExtractReport, opts: &ExtractOptions) {
@@ -198,12 +211,18 @@ async fn extract_job(
     options: ExtractOptions,
     passwords: Vec<String>,
 ) -> Result<ExtractReport, String> {
-    let (exe, session, book) = make_ctx_parts(&app, passwords)?;
+    let parts = make_ctx_parts(&app, passwords, options.use_clipboard)?;
     CANCEL.store(false, Ordering::SeqCst);
     let app2 = app.clone();
     let opts = options.clone();
     let report = blocking(move || {
-        let ctx = ExtractCtx { seven_zip: exe, session_passwords: session, book_passwords: book, cancel: &CANCEL };
+        let ctx = ExtractCtx {
+            seven_zip: parts.exe,
+            session_passwords: parts.session,
+            clipboard_passwords: parts.clipboard,
+            book_passwords: parts.book,
+            cancel: &CANCEL,
+        };
         let mut emit = |e: ExtractEvent| {
             let _ = app2.emit("extract://event", JobEvent { job_id: job_id.clone(), event: e });
         };
@@ -224,12 +243,18 @@ async fn retry_job(
     options: ExtractOptions,
     passwords: Vec<String>,
 ) -> Result<ExtractReport, String> {
-    let (exe, session, book) = make_ctx_parts(&app, passwords)?;
+    let parts = make_ctx_parts(&app, passwords, options.use_clipboard)?;
     CANCEL.store(false, Ordering::SeqCst);
     let app2 = app.clone();
     let opts = options.clone();
     let report = blocking(move || {
-        let ctx = ExtractCtx { seven_zip: exe, session_passwords: session, book_passwords: book, cancel: &CANCEL };
+        let ctx = ExtractCtx {
+            seven_zip: parts.exe,
+            session_passwords: parts.session,
+            clipboard_passwords: parts.clipboard,
+            book_passwords: parts.book,
+            cancel: &CANCEL,
+        };
         let mut emit = |e: ExtractEvent| {
             let _ = app2.emit("extract://event", JobEvent { job_id: job_id.clone(), event: e });
         };
@@ -238,6 +263,62 @@ async fn retry_job(
     .await?;
     remember(&app, &report, &options);
     Ok(report)
+}
+
+// ---------- 免解压浏览 / 精准提取 ----------
+
+#[tauri::command]
+async fn inspect_archive(app: AppHandle, source: String, passwords: Vec<String>, options: ExtractOptions) -> Result<browse::InspectResult, String> {
+    let parts = make_ctx_parts(&app, passwords, options.use_clipboard)?;
+    CANCEL.store(false, Ordering::SeqCst);
+    let res = blocking(move || {
+        let src = PathBuf::from(&source);
+        let hints = passwords::filename_hints(&src);
+        let side = passwords::sidecar_passwords(&src);
+        let cands = passwords::merge_unique(&[&parts.session, &parts.clipboard, &hints, &side, &parts.book]);
+        browse::inspect(&parts.exe, &src, &cands, &parts.clipboard, &options.code_page, Some(&CANCEL))
+    })
+    .await??;
+    // 命中的密码同样计入密码本（与解压时一致）
+    if let Some(pw) = &res.password {
+        let path = book_path(&app);
+        let mut book = passwords::PasswordBook::load(&path);
+        if options.remember_passwords {
+            book.add([pw.clone()]);
+        }
+        book.bump(pw);
+        let _ = book.save(&path);
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+async fn extract_archive_entries(
+    app: AppHandle,
+    source: String,
+    entries: Vec<String>,
+    output_dir: Option<String>,
+    password: Option<String>,
+    options: ExtractOptions,
+) -> Result<browse::ExtractEntriesResult, String> {
+    let s = load_settings(&app);
+    let exe = sevenzip::detect(Some(&s.seven_zip_path)).ok_or_else(|| ENGINE_MISSING.to_string())?;
+    CANCEL.store(false, Ordering::SeqCst);
+    blocking(move || {
+        let out = output_dir.filter(|d| !d.trim().is_empty()).map(PathBuf::from);
+        let root = options.output_root.as_ref().filter(|r| !r.trim().is_empty()).map(PathBuf::from);
+        browse::extract_selected(
+            &exe,
+            Path::new(&source),
+            &entries,
+            out.as_deref(),
+            root.as_deref(),
+            password.as_deref().filter(|p| !p.is_empty()),
+            &options.code_page,
+            Some(&CANCEL),
+        )
+    })
+    .await?
 }
 
 #[tauri::command]
@@ -419,6 +500,9 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        // 应用内更新：读取 GitHub Releases 上的签名 latest.json；没有签名清单时前端会降级为查询最新 Release
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .manage(StartupPaths(Mutex::new(startup)))
         .setup(|app| {
             let mut dirs = Vec::new();
@@ -438,6 +522,8 @@ pub fn run() {
             expand_inputs,
             extract_job,
             retry_job,
+            inspect_archive,
+            extract_archive_entries,
             cancel_extract,
             list_passwords,
             add_passwords,
