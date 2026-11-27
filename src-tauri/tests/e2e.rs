@@ -454,3 +454,32 @@ fn batch_move_organize_delete_and_undo() {
     assert_eq!(r.failed[0].path, missing);
     assert!(!Path::new(&c).exists() && !Path::new(&f).exists());
 }
+
+/// 内置引擎：`scripts/fetch-7zip.ps1` 准备好 `src-tauri/resources/7zip/` 后，
+/// 用它（而不是系统 7z）真实解开 3 层嵌套加密伪装包。没有准备内置引擎时跳过。
+#[test]
+fn e2e_bundled_engine_detected_and_extracts() {
+    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let Some(bundled) = sevenzip::find_bundled(&[base.clone()]) else {
+        println!("跳过：未找到 resources/7zip/7z.exe（先运行 scripts/fetch-7zip.ps1）");
+        return;
+    };
+    assert_eq!(bundled, base.join("resources").join("7zip").join(if cfg!(windows) { "7z.exe" } else { "7zz" }));
+    let ver = sevenzip::version(&bundled).expect("内置 7z 应能运行并输出版本");
+    println!("内置引擎：{ver} @ {}", bundled.display());
+    assert!(ver.contains("7-Zip"), "{ver}");
+
+    let tmp = tempfile::tempdir().unwrap();
+    let outer = build_nested(tmp.path(), &bundled);
+    let ctx = ExtractCtx {
+        seven_zip: bundled.clone(),
+        session_passwords: vec!["one".into()],
+        book_passwords: vec!["two".into()],
+        cancel: &NO_CANCEL,
+    };
+    let report = extractor::extract_deep(&outer, &ExtractOptions::default(), &ctx, &mut |_| {});
+    assert_eq!(report.status, JobStatus::Success, "{}", report.message);
+    assert_eq!(report.layers, 3);
+    let out = PathBuf::from(report.output_dir.unwrap());
+    assert!(find_file(&out, "secret.txt").is_some());
+}

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { listen } from "@tauri-apps/api/event";
 import { Copy, KeyRound, Minus, Monitor, Moon, Settings, Square, Sun, X } from "lucide-react";
 import { AppLogo } from "./components/AppLogo";
-import { api, errText } from "./lib/api";
+import { api, errText, OPEN_PATHS_EVENT } from "./lib/api";
 import { cx } from "./lib/format";
 import { useJobs } from "./lib/useJobs";
 import { demoRenamePaths, demoSessionPasswords, DEMO_ROOT } from "./lib/demo";
@@ -16,6 +17,7 @@ import { SettingsDialog } from "./components/SettingsDialog";
 import UnpackPage from "./pages/UnpackPage";
 import BrowsePage from "./pages/BrowsePage";
 import RenamePage from "./pages/RenamePage";
+import { t, useI18n } from "./lib/i18n";
 
 export type Tab = "unpack" | "browse" | "rename";
 
@@ -53,13 +55,13 @@ function WindowControls() {
   const base = "du-ease flex h-8 w-10 items-center justify-center rounded-[8px] text-ink-2 hover:bg-hover hover:text-ink";
   return (
     <div className="ml-1 flex items-center gap-0.5 border-l border-hairline pl-2">
-      <button className={base} onClick={() => w.minimize()} title="最小化" aria-label="最小化">
+      <button className={base} onClick={() => w.minimize()} title={t("最小化")} aria-label={t("最小化")}>
         <Minus size={15} strokeWidth={1.6} />
       </button>
-      <button className={base} onClick={() => w.toggleMaximize()} title={max ? "还原" : "最大化"} aria-label={max ? "还原" : "最大化"}>
+      <button className={base} onClick={() => w.toggleMaximize()} title={max ? t("还原") : t("最大化")} aria-label={max ? t("还原") : t("最大化")}>
         {max ? <Copy size={12.5} strokeWidth={1.6} className="-scale-x-100" /> : <Square size={12} strokeWidth={1.6} />}
       </button>
-      <button className="du-ease flex h-8 w-10 items-center justify-center rounded-[8px] text-ink-2 hover:bg-danger hover:text-white" onClick={() => w.close()} title="关闭" aria-label="关闭">
+      <button className="du-ease flex h-8 w-10 items-center justify-center rounded-[8px] text-ink-2 hover:bg-danger hover:text-white" onClick={() => w.close()} title={t("关闭")} aria-label={t("关闭")}>
         <X size={16} strokeWidth={1.6} />
       </button>
     </div>
@@ -68,6 +70,7 @@ function WindowControls() {
 
 export default function App() {
   const toast = useToast();
+  useI18n(); // 订阅语言切换：语言变化时整棵界面重新渲染
   const [theme, setTheme] = useTheme();
   const [tab, setTab] = useState<Tab>(demoPage ?? "unpack");
   const [options, setOptions] = useState<ExtractOptions>(DEFAULT_OPTIONS);
@@ -130,6 +133,21 @@ export default function App() {
     };
   }, [jobs.addPaths]);
 
+  // 右键菜单 / 命令行传入的路径：首次启动时取走启动参数，已运行时由单实例事件推送
+  useEffect(() => {
+    if (!isTauri) return;
+    const enqueue = (paths: string[]) => {
+      if (!paths.length) return;
+      setTab("unpack");
+      jobs.addPaths(paths);
+    };
+    api.takeStartupPaths().then(enqueue).catch(() => {});
+    const un = listen<string[]>(OPEN_PATHS_EVENT, (ev) => enqueue(ev.payload ?? []));
+    return () => {
+      un.then((f) => f());
+    };
+  }, [jobs.addPaths]);
+
   const openInBrowser = useCallback((roots: string[]) => {
     setBrowseRoots(roots);
     setTab("browse");
@@ -162,20 +180,20 @@ export default function App() {
           value={tab}
           onChange={setTab}
           options={[
-            { value: "unpack", label: "解到底", badge: <Count n={activeJobs} active={jobs.running} /> },
-            { value: "browse", label: "筛选预览", badge: <Count n={browseSel} /> },
-            { value: "rename", label: "批量重命名", badge: <Count n={renamePaths.length} /> },
+            { value: "unpack", label: t("解到底"), badge: <Count n={activeJobs} active={jobs.running} /> },
+            { value: "browse", label: t("筛选预览"), badge: <Count n={browseSel} /> },
+            { value: "rename", label: t("批量重命名"), badge: <Count n={renamePaths.length} /> },
           ]}
         />
 
         <div data-tauri-drag-region className="flex items-center justify-end gap-0.5">
-          <button className={iconBtn} onClick={() => setTheme(THEME_NEXT[theme])} title={`${THEME_META[theme].label}（点击切换）`} aria-label={THEME_META[theme].label}>
+          <button className={iconBtn} onClick={() => setTheme(THEME_NEXT[theme])} title={t("{0}（点击切换）", t(THEME_META[theme].label))} aria-label={t(THEME_META[theme].label)}>
             <ThemeIcon size={16} strokeWidth={1.75} />
           </button>
-          <button className={iconBtn} onClick={() => setShowPw(true)} title="密码本" aria-label="密码本">
+          <button className={iconBtn} onClick={() => setShowPw(true)} title={t("密码本")} aria-label={t("密码本")}>
             <KeyRound size={16} strokeWidth={1.75} />
           </button>
-          <button className={iconBtn} onClick={() => setShowSettings(true)} title="设置" aria-label="设置">
+          <button className={iconBtn} onClick={() => setShowSettings(true)} title={t("设置")} aria-label={t("设置")}>
             <Settings size={16} strokeWidth={1.75} />
             {tools && !tools.sevenZip && <span className="absolute top-1.5 right-1.5 h-[7px] w-[7px] rounded-full bg-danger ring-2 ring-surface" />}
           </button>

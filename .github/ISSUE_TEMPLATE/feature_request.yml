@@ -1,0 +1,23 @@
+name: ✨ Feature request / 功能建议
+description: Suggest an idea for DeepUnpack / 提一个新想法
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / 想解决什么问题
+      description: What are you trying to do, and what gets in the way? / 你在做什么、哪里不顺手？
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposal / 期望的方案
+      description: How should it work? Mock-ups welcome. / 希望怎么做？欢迎附草图
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives / 其他方案或参考
+      description: Other tools that do this well (Keka, NanaZip, PowerRename…) / 其他做得好的工具

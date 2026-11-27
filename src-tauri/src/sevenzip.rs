@@ -41,21 +41,67 @@ fn search_path(names: &[&str]) -> Option<PathBuf> {
     None
 }
 
-/// 探测 7z 可执行文件。优先使用用户自定义路径，其次环境变量 DEEPUNPACK_7Z，
-/// 再其次常见安装目录与 PATH（7-Zip / NanaZip / p7zip）。
-pub fn detect(custom: Option<&str>) -> Option<PathBuf> {
-    if let Some(c) = custom.map(str::trim).filter(|c| !c.is_empty()) {
-        let p = PathBuf::from(c);
-        if path_exists_loose(&p) {
-            return Some(p);
+/// 7z 引擎来源：用户自定义 / 环境变量 / 应用内置 / 系统安装。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EngineSource {
+    Custom,
+    Env,
+    Bundled,
+    System,
+}
+
+/// 由 Tauri 在启动时注册的资源目录（安装版 / 便携版里 `resources/7zip/` 的上级目录）。
+static RESOURCE_DIRS: std::sync::OnceLock<Vec<PathBuf>> = std::sync::OnceLock::new();
+
+/// 启动时登记资源目录，供 [`detect`] 优先查找内置 7-Zip。
+pub fn register_resource_dirs(dirs: Vec<PathBuf>) {
+    let _ = RESOURCE_DIRS.set(dirs);
+}
+
+#[cfg(windows)]
+const BUNDLED_EXE: &str = "7z.exe";
+#[cfg(not(windows))]
+const BUNDLED_EXE: &str = "7zz";
+
+/// 给定一个基准目录（资源目录或 exe 所在目录），列出内置 7z 可能的位置。
+pub fn bundled_candidates(base: &Path) -> Vec<PathBuf> {
+    vec![
+        base.join("resources").join("7zip").join(BUNDLED_EXE),
+        base.join("7zip").join(BUNDLED_EXE),
+    ]
+}
+
+/// 在若干基准目录中查找内置 7z（必须是真实存在的文件，且同目录有 7z.dll 时才算完整——
+/// 7z.exe 离开 7z.dll 只能处理 .7z 格式）。
+pub fn find_bundled(bases: &[PathBuf]) -> Option<PathBuf> {
+    for b in bases {
+        for c in bundled_candidates(b) {
+            if c.is_file() {
+                #[cfg(windows)]
+                {
+                    if !c.with_file_name("7z.dll").is_file() {
+                        continue;
+                    }
+                }
+                return Some(c);
+            }
         }
     }
-    if let Some(env) = std::env::var_os("DEEPUNPACK_7Z") {
-        let p = PathBuf::from(env);
-        if path_exists_loose(&p) {
-            return Some(p);
+    None
+}
+
+fn bundled_bases() -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = RESOURCE_DIRS.get().cloned().unwrap_or_default();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(d) = exe.parent() {
+            v.push(d.to_path_buf());
         }
     }
+    v
+}
+
+fn detect_system() -> Option<PathBuf> {
     let mut fixed: Vec<PathBuf> = vec![
         PathBuf::from(r"C:\Program Files\7-Zip\7z.exe"),
         PathBuf::from(r"C:\Program Files (x86)\7-Zip\7z.exe"),
@@ -74,6 +120,32 @@ pub fn detect(custom: Option<&str>) -> Option<PathBuf> {
     search_path(&[
         "7z.exe", "NanaZipC.exe", "7zz.exe", "7za.exe", "7z", "7zz", "7za",
     ])
+}
+
+/// 探测 7z 并返回来源。优先级：用户自定义路径 → 环境变量 DEEPUNPACK_7Z → 应用内置
+/// `resources/7zip/7z.exe`（或同级 `7zip/7z.exe`）→ 系统安装的 7-Zip / NanaZip / PATH。
+pub fn detect_with_source(custom: Option<&str>) -> Option<(PathBuf, EngineSource)> {
+    if let Some(c) = custom.map(str::trim).filter(|c| !c.is_empty()) {
+        let p = PathBuf::from(c);
+        if path_exists_loose(&p) {
+            return Some((p, EngineSource::Custom));
+        }
+    }
+    if let Some(env) = std::env::var_os("DEEPUNPACK_7Z") {
+        let p = PathBuf::from(env);
+        if path_exists_loose(&p) {
+            return Some((p, EngineSource::Env));
+        }
+    }
+    if let Some(p) = find_bundled(&bundled_bases()) {
+        return Some((p, EngineSource::Bundled));
+    }
+    detect_system().map(|p| (p, EngineSource::System))
+}
+
+/// 探测 7z 可执行文件（见 [`detect_with_source`]）。
+pub fn detect(custom: Option<&str>) -> Option<PathBuf> {
+    detect_with_source(custom).map(|(p, _)| p)
 }
 
 pub fn detect_ffmpeg(custom: Option<&str>) -> Option<PathBuf> {
@@ -494,6 +566,47 @@ mod tests {
     fn probe_entry_for_7z_takes_first_encrypted() {
         let l = parse_listing(&SLT.replace("Type = zip", "Type = 7z"));
         assert_eq!(l.probe_entry().as_deref(), Some("dir\\big.mp4"));
+    }
+
+    #[test]
+    fn bundled_engine_is_found_in_resources_dir() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path().to_path_buf();
+        // 什么都没有 → 找不到
+        assert_eq!(find_bundled(&[base.clone()]), None);
+        // 只有 exe、缺 dll（Windows 下不完整，不能算内置引擎）
+        let dir = base.join("resources").join("7zip");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(BUNDLED_EXE), b"x").unwrap();
+        #[cfg(windows)]
+        {
+            assert_eq!(find_bundled(&[base.clone()]), None);
+            std::fs::write(dir.join("7z.dll"), b"x").unwrap();
+        }
+        assert_eq!(find_bundled(&[base.clone()]), Some(dir.join(BUNDLED_EXE)));
+    }
+
+    #[test]
+    fn bundled_engine_falls_back_to_sibling_7zip_dir() {
+        let tmp = tempfile::tempdir().unwrap();
+        let other = tmp.path().join("empty");
+        std::fs::create_dir_all(&other).unwrap();
+        let base = tmp.path().join("app");
+        let dir = base.join("7zip");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(BUNDLED_EXE), b"x").unwrap();
+        std::fs::write(dir.join("7z.dll"), b"x").unwrap();
+        assert_eq!(find_bundled(&[other, base.clone()]), Some(dir.join(BUNDLED_EXE)));
+    }
+
+    #[test]
+    fn custom_path_has_highest_priority() {
+        let tmp = tempfile::tempdir().unwrap();
+        let exe = tmp.path().join("my7z.exe");
+        std::fs::write(&exe, b"x").unwrap();
+        let (p, src) = detect_with_source(Some(exe.to_str().unwrap())).unwrap();
+        assert_eq!(p, exe);
+        assert_eq!(src, EngineSource::Custom);
     }
 
     #[test]

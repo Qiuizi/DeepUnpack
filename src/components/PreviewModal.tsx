@@ -5,6 +5,7 @@ import { cx, formatBytes, formatTime } from "../lib/format";
 import type { FileEntry, TextPreview } from "../lib/types";
 import { KIND_ICON } from "./Thumb";
 import { useToast } from "./ui";
+import { t } from "../lib/i18n";
 
 export function RenameInline({
   file,
@@ -45,15 +46,15 @@ export function RenameInline({
       onDone(from, to, name);
       toast({
         kind: "success",
-        text: `已改名为 ${name}`,
+        text: t("已改名为 {0}", name),
         action: {
-          label: "撤销",
+          label: t("撤销"),
           run: () => {
             // 撤销后要把列表里「新路径」那一项改回旧路径（之前误用旧路径去匹配，列表不会恢复）
             api
               .undoLast()
               .then((u) => {
-                if (u.failed.length) toast({ kind: "error", text: `撤销失败：${u.failed[0]}` });
+                if (u.failed.length) toast({ kind: "error", text: t("撤销失败：{0}", u.failed[0]) });
                 else onDone(to, from, oldName);
               })
               .catch((e) => toast({ kind: "error", text: errText(e) }));
@@ -194,7 +195,7 @@ export function PreviewModal({
       <div className="flex h-full w-full max-w-[920px] flex-col overflow-hidden rounded-[12px] border border-white/10 bg-[oklch(0.17_0.005_255)]">
         <div className="tnum flex items-center gap-2 border-b border-white/10 px-4 py-2 text-[12px] text-white/50">
           {text.encoding} · {formatBytes(text.size)}
-          {text.truncated && <span className="text-[var(--warn)]">· 仅显示前 200 KB</span>}
+          {text.truncated && <span className="text-[var(--warn)]">{t("· 仅显示前 200 KB")}</span>}
         </div>
         <pre className="selectable min-h-0 flex-1 overflow-auto p-4 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap text-white/85">{text.content}</pre>
       </div>
@@ -203,9 +204,9 @@ export function PreviewModal({
     body = (
       <div className="flex flex-col items-center gap-3 text-center text-white/70">
         <Icon size={56} strokeWidth={1.3} />
-        <div className="text-[13px]">{textErr ?? "此类型暂不支持内置预览"}</div>
+        <div className="text-[13px]">{textErr ?? t("此类型暂不支持内置预览")}</div>
         <button onClick={() => api.open(file.path)} className="du-ease mt-2 h-8 rounded-full bg-white/10 px-4 text-[13px] text-white hover:bg-white/20">
-          用默认程序打开
+          {t("用默认程序打开")}
         </button>
       </div>
     );
@@ -236,7 +237,7 @@ export function PreviewModal({
                 />
               </div>
             ) : (
-              <button className="group flex max-w-full items-center gap-1.5 text-left" onClick={() => setRenaming(true)} title="点击改名（F2）">
+              <button className="group flex max-w-full items-center gap-1.5 text-left" onClick={() => setRenaming(true)} title={t("点击改名（F2）")}>
                 <span className="truncate text-[13.5px] font-semibold text-white">{file.name}</span>
                 <Pencil size={12} strokeWidth={1.75} className="shrink-0 text-white/40 opacity-0 group-hover:opacity-100" />
               </button>
@@ -248,11 +249,11 @@ export function PreviewModal({
           </div>
           {file.kind === "image" && (
             <div className="flex items-center">
-              <button className={btn} onClick={() => setScale((s) => Math.max(0.2, s / 1.25))} aria-label="缩小">
+              <button className={btn} onClick={() => setScale((s) => Math.max(0.2, s / 1.25))} aria-label={t("缩小")}>
                 <Minus size={14} />
               </button>
               <span className="tnum w-11 text-center text-[12px] text-white/55">{Math.round(scale * 100)}%</span>
-              <button className={btn} onClick={() => setScale((s) => Math.min(8, s * 1.25))} aria-label="放大">
+              <button className={btn} onClick={() => setScale((s) => Math.min(8, s * 1.25))} aria-label={t("放大")}>
                 <Plus size={14} />
               </button>
             </div>
@@ -262,19 +263,19 @@ export function PreviewModal({
             className={btn}
             onClick={() => {
               navigator.clipboard.writeText(file.path);
-              toast({ kind: "success", text: "已复制路径" });
+              toast({ kind: "success", text: t("已复制路径") });
             }}
-            title="复制路径"
+            title={t("复制路径")}
           >
             <Copy size={14} strokeWidth={1.75} />
           </button>
-          <button className={btn} onClick={() => api.reveal(file.path)} title="在资源管理器中显示">
-            <FolderSearch size={14} strokeWidth={1.75} /> 定位
+          <button className={btn} onClick={() => api.reveal(file.path)} title={t("在资源管理器中显示")}>
+            <FolderSearch size={14} strokeWidth={1.75} /> {t("定位")}
           </button>
-          <button className={btn} onClick={() => api.open(file.path)} title="用默认程序打开">
+          <button className={btn} onClick={() => api.open(file.path)} title={t("用默认程序打开")}>
             <ExternalLink size={14} strokeWidth={1.75} />
           </button>
-          <button className={cx(btn, "px-2")} onClick={onClose} title="关闭（Esc / Space）" aria-label="关闭">
+          <button className={cx(btn, "px-2")} onClick={onClose} title={t("关闭（Esc / Space）")} aria-label={t("关闭")}>
             <X size={16} strokeWidth={1.75} />
           </button>
         </div>
@@ -282,12 +283,12 @@ export function PreviewModal({
       <div className="relative flex min-h-0 flex-1 items-center justify-center px-20 pt-6 pb-10" onMouseDown={closeOnBackdrop}>
         {body}
         {index > 0 && (
-          <button onClick={() => setIndex(index - 1)} className={cx(nav, "left-5")} aria-label="上一个">
+          <button onClick={() => setIndex(index - 1)} className={cx(nav, "left-5")} aria-label={t("上一个")}>
             <ChevronLeft size={20} strokeWidth={1.75} />
           </button>
         )}
         {index < files.length - 1 && (
-          <button onClick={() => setIndex(index + 1)} className={cx(nav, "right-5")} aria-label="下一个">
+          <button onClick={() => setIndex(index + 1)} className={cx(nav, "right-5")} aria-label={t("下一个")}>
             <ChevronRight size={20} strokeWidth={1.75} />
           </button>
         )}

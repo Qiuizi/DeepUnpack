@@ -25,6 +25,7 @@ import { cx, formatBytes, formatDuration } from "../lib/format";
 import type { useJobs } from "../lib/useJobs";
 import type { ExtractOptions, Job, JobStatus, Tools } from "../lib/types";
 import { Button, Input, Toggle } from "../components/ui";
+import { t } from "../lib/i18n";
 
 type Jobs = ReturnType<typeof useJobs>;
 
@@ -33,13 +34,13 @@ const IC = { size: 16, strokeWidth: 1.75 } as const;
 function statusView(job: Job): { text: string; cls: string; icon: React.ReactNode } {
   const r = job.report;
   const m: Record<JobStatus, { text: string; cls: string; icon: React.ReactNode }> = {
-    queued: { text: "等待中", cls: "text-ink-3", icon: <CircleDashed {...IC} className="text-ink-3" /> },
-    running: { text: job.percent ? `解压中 ${job.percent}%` : "解压中", cls: "text-accent", icon: <Loader2 {...IC} className="animate-spin text-accent" /> },
-    success: { text: r ? `已完成 · ${r.filesCount} 个文件` : "已完成", cls: "text-ok", icon: <CheckCircle2 {...IC} className="text-ok" /> },
-    partial: { text: "部分完成", cls: "text-warn", icon: <AlertTriangle {...IC} className="text-warn" /> },
-    needPassword: { text: "需要密码", cls: "text-warn", icon: <KeyRound {...IC} className="text-warn" /> },
-    failed: { text: "失败", cls: "text-danger", icon: <XCircle {...IC} className="text-danger" /> },
-    cancelled: { text: "已取消", cls: "text-ink-3", icon: <X {...IC} className="text-ink-3" /> },
+    queued: { text: t("等待中"), cls: "text-ink-3", icon: <CircleDashed {...IC} className="text-ink-3" /> },
+    running: { text: job.percent ? t("解压中 {0}%", job.percent) : t("解压中"), cls: "text-accent", icon: <Loader2 {...IC} className="animate-spin text-accent" /> },
+    success: { text: r ? t("已完成 · {0} 个文件", r.filesCount) : t("已完成"), cls: "text-ok", icon: <CheckCircle2 {...IC} className="text-ok" /> },
+    partial: { text: t("部分完成"), cls: "text-warn", icon: <AlertTriangle {...IC} className="text-warn" /> },
+    needPassword: { text: t("需要密码"), cls: "text-warn", icon: <KeyRound {...IC} className="text-warn" /> },
+    failed: { text: t("失败"), cls: "text-danger", icon: <XCircle {...IC} className="text-danger" /> },
+    cancelled: { text: t("已取消"), cls: "text-ink-3", icon: <X {...IC} className="text-ink-3" /> },
   };
   return m[job.status];
 }
@@ -65,7 +66,7 @@ function PasswordChips({ value, onChange, placeholder, className }: { value: str
       {value.map((p) => (
         <span key={p} className="inline-flex h-[22px] shrink-0 items-center gap-0.5 rounded-full bg-subtle pr-0.5 pl-2 font-mono text-[11.5px] text-ink">
           {p}
-          <button className="du-ease flex h-4 w-4 items-center justify-center rounded-full text-ink-3 hover:bg-hover hover:text-ink" onClick={() => onChange(value.filter((x) => x !== p))} aria-label="移除">
+          <button className="du-ease flex h-4 w-4 items-center justify-center rounded-full text-ink-3 hover:bg-hover hover:text-ink" onClick={() => onChange(value.filter((x) => x !== p))} aria-label={t("移除")}>
             <X size={10} strokeWidth={2} />
           </button>
         </span>
@@ -88,7 +89,7 @@ function PasswordChips({ value, onChange, placeholder, className }: { value: str
           }
         }}
         onBlur={commit}
-        placeholder={value.length ? "添加…" : placeholder}
+        placeholder={value.length ? t("添加…") : placeholder}
         className="h-6 min-w-[64px] flex-1 bg-transparent px-1 font-mono text-[12.5px] text-ink outline-none placeholder:font-sans placeholder:text-ink-3"
       />
     </div>
@@ -103,8 +104,8 @@ function JobRow({ job, jobs, onOpenInBrowser }: { job: Job; jobs: Jobs; onOpenIn
   const needPw = job.status === "needPassword" || (canRetry && !!r?.failed.some((f) => f.needPassword));
 
   const meta: string[] = [formatBytes(job.size)];
-  if (job.volumes > 1) meta.push(`${job.volumes} 个分卷`);
-  if (job.status === "running" && job.depth > 0) meta.push(`第 ${job.depth} 层${job.current ? ` · ${job.current}` : ""}`);
+  if (job.volumes > 1) meta.push(t("{0} 个分卷", job.volumes));
+  if (job.status === "running" && job.depth > 0) meta.push(t("第 {0} 层", job.depth) + (job.current ? ` · ${job.current}` : ""));
   else if (r && job.status !== "queued") {
     meta.push(r.message);
     if (r.elapsedMs > 0) meta.push(formatDuration(r.elapsedMs));
@@ -124,7 +125,7 @@ function JobRow({ job, jobs, onOpenInBrowser }: { job: Job; jobs: Jobs; onOpenIn
             </span>
             {(r?.layers ?? 0) > 1 && (
               <span className="tnum inline-flex shrink-0 items-center gap-1 rounded-full bg-accent-soft px-1.5 text-[11px] leading-[18px] font-medium text-accent">
-                <Layers size={11} strokeWidth={2} /> {r!.layers} 层
+                <Layers size={11} strokeWidth={2} /> {t("{0} 层", r!.layers)}
               </span>
             )}
           </div>
@@ -134,29 +135,29 @@ function JobRow({ job, jobs, onOpenInBrowser }: { job: Job; jobs: Jobs; onOpenIn
         <div className="flex min-w-[150px] shrink-0 items-center justify-end gap-0.5">
           {job.status === "queued" && (
             <Button size="sm" onClick={() => jobs.runSingle(job.id)} disabled={jobs.running}>
-              <Play size={12} strokeWidth={2} /> 解压
+              <Play size={12} strokeWidth={2} /> {t("解压")}
             </Button>
           )}
           {canRetry && !needPw && (
             <Button size="sm" onClick={() => jobs.runSingle(job.id)} disabled={jobs.running}>
-              <RotateCcw size={12} strokeWidth={2} /> 重试
+              <RotateCcw size={12} strokeWidth={2} /> {t("重试")}
             </Button>
           )}
           {r?.outputDir && (
             <>
-              <Button size="icon-sm" variant="ghost" onClick={() => api.reveal(r.outputDir!)} title="打开输出目录">
+              <Button size="icon-sm" variant="ghost" onClick={() => api.reveal(r.outputDir!)} title={t("打开输出目录")}>
                 <FolderOpen size={15} strokeWidth={1.75} />
               </Button>
-              <Button size="icon-sm" variant="ghost" onClick={() => onOpenInBrowser([r.outputDir!])} title="查看结果">
+              <Button size="icon-sm" variant="ghost" onClick={() => onOpenInBrowser([r.outputDir!])} title={t("查看结果")}>
                 <Eye size={15} strokeWidth={1.75} />
               </Button>
             </>
           )}
-          <Button size="icon-sm" variant="ghost" onClick={() => setOpen(!open)} title="详情">
+          <Button size="icon-sm" variant="ghost" onClick={() => setOpen(!open)} title={t("详情")}>
             {open ? <ChevronDown size={15} strokeWidth={1.75} /> : <ChevronRight size={15} strokeWidth={1.75} />}
           </Button>
           {job.status !== "running" && (
-            <Button size="icon-sm" variant="ghost" className="opacity-0 group-hover:opacity-100 focus:opacity-100" onClick={() => jobs.remove(job.id)} title="从队列移除（不会删除文件）">
+            <Button size="icon-sm" variant="ghost" className="opacity-0 group-hover:opacity-100 focus:opacity-100" onClick={() => jobs.remove(job.id)} title={t("从队列移除（不会删除文件）")}>
               <X size={15} strokeWidth={1.75} />
             </Button>
           )}
@@ -175,10 +176,10 @@ function JobRow({ job, jobs, onOpenInBrowser }: { job: Job; jobs: Jobs; onOpenIn
 
       {needPw && (
         <div className="du-fade-in mx-4 mb-3 flex items-center gap-2 rounded-[10px] bg-warn-soft py-1.5 pr-1.5 pl-3">
-          <span className="shrink-0 text-[12.5px] font-medium text-warn">补充密码</span>
-          <PasswordChips className="flex-1" value={job.extraPasswords} onChange={(v) => jobs.setExtraPasswords(job.id, v)} placeholder="输入密码后回车，可多个" />
-          <Button size="sm" variant="primary" disabled={jobs.running} onClick={() => jobs.runSingle(job.id)} title="用这里补充的密码 + 上方候选密码 + 密码本重试">
-            <RotateCcw size={12} strokeWidth={2} /> 重试
+          <span className="shrink-0 text-[12.5px] font-medium text-warn">{t("补充密码")}</span>
+          <PasswordChips className="flex-1" value={job.extraPasswords} onChange={(v) => jobs.setExtraPasswords(job.id, v)} placeholder={t("输入密码后回车，可多个")} />
+          <Button size="sm" variant="primary" disabled={jobs.running} onClick={() => jobs.runSingle(job.id)} title={t("用这里补充的密码 + 上方候选密码 + 密码本重试")}>
+            <RotateCcw size={12} strokeWidth={2} /> {t("重试")}
           </Button>
         </div>
       )}
@@ -190,7 +191,7 @@ function JobRow({ job, jobs, onOpenInBrowser }: { job: Job; jobs: Jobs; onOpenIn
               {r.failed.map((f) => (
                 <div key={f.path} className="flex items-start gap-2">
                   <span className={cx("tnum shrink-0 rounded-full px-1.5 leading-[18px] font-medium", f.needPassword ? "bg-warn-soft text-warn" : "bg-danger-soft text-danger")}>
-                    {f.needPassword ? "缺密码" : "失败"} · L{f.depth}
+                    {f.needPassword ? t("缺密码") : t("失败")} · L{f.depth}
                   </span>
                   <span className="selectable min-w-0 leading-[18px] break-all text-ink-2">
                     {f.path} — {f.reason}
@@ -201,12 +202,12 @@ function JobRow({ job, jobs, onOpenInBrowser }: { job: Job; jobs: Jobs; onOpenIn
           ) : null}
           {r?.outputDir && (
             <div className="selectable text-ink-3">
-              输出目录 <span className="font-mono text-ink-2">{r.outputDir}</span>
-              {r.usedPasswords.length > 0 && <span className="tnum"> · 命中密码 {r.usedPasswords.length} 个</span>}
+              {t("输出目录")} <span className="font-mono text-ink-2">{r.outputDir}</span>
+              {r.usedPasswords.length > 0 && <span className="tnum">{t(" · 命中密码 {0} 个", r.usedPasswords.length)}</span>}
             </div>
           )}
           <div className="selectable max-h-48 overflow-auto font-mono text-[11.5px] leading-relaxed text-ink-2">
-            {job.logs.length === 0 && <div className="text-ink-3">暂无日志</div>}
+            {job.logs.length === 0 && <div className="text-ink-3">{t("暂无日志")}</div>}
             {job.logs.map((l, i) => (
               <div key={i} className={cx(l.level === "error" && "text-danger", l.level === "warn" && "text-warn", l.level === "success" && "text-ok")}>
                 <span className="text-ink-3">L{l.depth} </span>
@@ -262,15 +263,15 @@ export default function UnpackPage({
   );
 
   const pickFiles = async () => {
-    const p = await openDialog({ multiple: true, directory: false, title: "选择压缩包（可多选）" }).catch(() => null);
+    const p = await openDialog({ multiple: true, directory: false, title: t("选择压缩包（可多选）") }).catch(() => null);
     if (p) jobs.addPaths(Array.isArray(p) ? p : [p]);
   };
   const pickDirs = async () => {
-    const p = await openDialog({ multiple: true, directory: true, title: "选择文件夹（将扫描其中所有压缩包）" }).catch(() => null);
+    const p = await openDialog({ multiple: true, directory: true, title: t("选择文件夹（将扫描其中所有压缩包）") }).catch(() => null);
     if (p) jobs.addPaths(Array.isArray(p) ? p : [p]);
   };
   const pickOutput = async () => {
-    const p = await openDialog({ multiple: false, directory: true, title: "选择输出根目录" }).catch(() => null);
+    const p = await openDialog({ multiple: false, directory: true, title: t("选择输出根目录") }).catch(() => null);
     if (typeof p === "string") set("outputRoot", p);
   };
 
@@ -279,9 +280,9 @@ export default function UnpackPage({
       <div className="mx-auto flex max-w-[840px] flex-col gap-3 px-6 py-6">
         {tools && !tools.sevenZip && (
           <div className="flex items-center gap-2.5 rounded-[12px] bg-danger-soft px-4 py-2.5 text-[13px] text-danger">
-            <AlertTriangle size={16} strokeWidth={1.75} /> 没有检测到 7-Zip / NanaZip 解压引擎，暂时无法解压。
+            <AlertTriangle size={16} strokeWidth={1.75} /> {t("没有找到 7-Zip 解压引擎（内置引擎缺失且系统未安装），暂时无法解压。")}
             <Button size="sm" className="ml-auto" onClick={onOpenSettings}>
-              去设置
+              {t("去设置")}
             </Button>
           </div>
         )}
@@ -305,28 +306,28 @@ export default function UnpackPage({
           </div>
           <div className={cx("min-w-0", compact ? "flex-1" : "text-center")}>
             <div className={cx("font-semibold tracking-[-0.02em] text-ink", compact ? "text-[14px]" : "text-[20px]")}>
-              {dragging ? "松手，加入队列" : compact ? "继续拖入压缩包或文件夹" : "拖入压缩包或文件夹，一次解到底"}
+              {dragging ? t("松手，加入队列") : compact ? t("继续拖入压缩包或文件夹") : t("拖入压缩包或文件夹，一次解到底")}
             </div>
-            <div className={cx("text-ink-2", compact ? "mt-0.5 truncate text-[12px]" : "mt-1.5 text-[13px]")}>自动识别伪装后缀、分卷与多层加密{compact ? "" : "，文件夹会扫描出其中全部压缩包"}</div>
+            <div className={cx("text-ink-2", compact ? "mt-0.5 truncate text-[12px]" : "mt-1.5 text-[13px]")}>{t("自动识别伪装后缀、分卷与多层加密")}{compact ? "" : t("，文件夹会扫描出其中全部压缩包")}</div>
           </div>
           <div className={cx("flex shrink-0 gap-2", !compact && "mt-5")}>
             <Button variant="primary" size={compact ? "sm" : "md"} onClick={pickFiles}>
-              选择文件
+              {t("选择文件")}
             </Button>
             <Button size={compact ? "sm" : "md"} onClick={pickDirs}>
-              选择文件夹
+              {t("选择文件夹")}
             </Button>
           </div>
         </div>
 
         {/* 轻量整理开关条 */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-1 py-0.5">
-          <Toggle checked={options.cleanupIntermediate} onChange={(v) => set("cleanupIntermediate", v)} label="清理中间包" hint="只删除解压过程中产生的中间层压缩包，绝不删除你的原始压缩包" />
-          <Toggle checked={options.flattenSingleDir} onChange={(v) => set("flattenSingleDir", v)} label="展平目录" hint="a/a/files → a/files" />
-          <Toggle checked={options.removeJunk} onChange={(v) => set("removeJunk", v)} label="清理垃圾" hint="__MACOSX、.DS_Store、Thumbs.db、desktop.ini" />
-          <Toggle checked={options.rememberPasswords} onChange={(v) => set("rememberPasswords", v)} label="记住密码" hint="命中的密码自动存入密码本" />
-          <PasswordChips className="min-w-[220px] flex-1" value={sessionPasswords} onChange={setSessionPasswords} placeholder="候选密码，回车添加" />
-          <Button size="icon" variant={adv ? "secondary" : "ghost"} onClick={() => setAdv(!adv)} title="高级选项">
+          <Toggle checked={options.cleanupIntermediate} onChange={(v) => set("cleanupIntermediate", v)} label={t("清理中间包")} hint={t("只删除解压过程中产生的中间层压缩包，绝不删除你的原始压缩包")} />
+          <Toggle checked={options.flattenSingleDir} onChange={(v) => set("flattenSingleDir", v)} label={t("展平目录")} hint="a/a/files → a/files" />
+          <Toggle checked={options.removeJunk} onChange={(v) => set("removeJunk", v)} label={t("清理垃圾")} hint="__MACOSX、.DS_Store、Thumbs.db、desktop.ini" />
+          <Toggle checked={options.rememberPasswords} onChange={(v) => set("rememberPasswords", v)} label={t("记住密码")} hint={t("命中的密码自动存入密码本")} />
+          <PasswordChips className="min-w-[220px] flex-1" value={sessionPasswords} onChange={setSessionPasswords} placeholder={t("候选密码，回车添加")} />
+          <Button size="icon" variant={adv ? "secondary" : "ghost"} onClick={() => setAdv(!adv)} title={t("高级选项")}>
             <SlidersHorizontal size={15} strokeWidth={1.75} />
           </Button>
         </div>
@@ -334,17 +335,17 @@ export default function UnpackPage({
         {adv && (
           <div className="du-fade-in grid grid-cols-[1fr_1fr_2fr] gap-3 rounded-[12px] border border-hairline bg-surface p-3.5">
             <label className="flex flex-col gap-1.5">
-              <span className="text-[12px] text-ink-2">最大递归深度</span>
+              <span className="text-[12px] text-ink-2">{t("最大递归深度")}</span>
               <Input className="tnum" type="number" min={1} max={50} value={options.maxDepth} onChange={(e) => set("maxDepth", Math.max(1, Math.min(50, Number(e.target.value) || 10)))} />
             </label>
             <label className="flex flex-col gap-1.5">
-              <span className="text-[12px] text-ink-2">累计体积上限（GB，0 = 不限）</span>
+              <span className="text-[12px] text-ink-2">{t("累计体积上限（GB，0 = 不限）")}</span>
               <Input
                 className="tnum"
                 type="number"
                 min={0}
                 step={1}
-                title="防压缩炸弹：解出的内容累计超过这个体积就停止。填 0 表示不限制"
+                title={t("防压缩炸弹：解出的内容累计超过这个体积就停止。填 0 表示不限制")}
                 value={Math.round(options.maxTotalBytes / 1024 ** 3)}
                 onChange={(e) => {
                   if (e.target.value === "") return;
@@ -354,14 +355,14 @@ export default function UnpackPage({
               />
             </label>
             <div className="flex min-w-0 flex-col gap-1.5">
-              <span className="text-[12px] text-ink-2">输出位置</span>
+              <span className="text-[12px] text-ink-2">{t("输出位置")}</span>
               <div className="flex gap-1.5">
                 <Button className="h-8 min-w-0 flex-1 justify-start" onClick={pickOutput} title={options.outputRoot ?? ""}>
                   <FolderOpen size={14} strokeWidth={1.75} className="shrink-0 text-ink-3" />
-                  <span className="truncate font-normal">{options.outputRoot ?? "压缩包同目录（默认）"}</span>
+                  <span className="truncate font-normal">{options.outputRoot ?? t("压缩包同目录（默认）")}</span>
                 </Button>
                 {options.outputRoot && (
-                  <Button size="icon" variant="ghost" onClick={() => set("outputRoot", null)} title="恢复默认">
+                  <Button size="icon" variant="ghost" onClick={() => set("outputRoot", null)} title={t("恢复默认")}>
                     <X size={14} />
                   </Button>
                 )}
@@ -374,35 +375,35 @@ export default function UnpackPage({
         {list.length > 0 && (
           <div className="overflow-hidden rounded-[12px] border border-hairline bg-surface">
             <div className="flex h-12 items-center gap-2 border-b border-hairline pr-2.5 pl-4">
-              <div className="tnum mr-auto flex items-baseline gap-2 text-[12.5px] text-ink-3">
-                <span className="text-[13.5px] font-semibold text-ink">队列</span>
-                <span>{list.length} 项</span>
-                {queued > 0 && <span>· 待解压 {queued}</span>}
-                {done > 0 && <span className="text-ok">· 完成 {done}</span>}
-                {retryable > 0 && <span className="text-warn">· 待处理 {retryable}</span>}
+              <div className="tnum mr-auto flex min-w-0 items-baseline gap-2 overflow-hidden whitespace-nowrap text-[12.5px] text-ink-3">
+                <span className="text-[13.5px] font-semibold text-ink">{t("队列")}</span>
+                <span>{t("{0} 项", list.length)}</span>
+                {queued > 0 && <span>{t("· 待解压 {0}", queued)}</span>}
+                {done > 0 && <span className="text-ok">{t("· 完成 {0}", done)}</span>}
+                {retryable > 0 && <span className="text-warn">{t("· 待处理 {0}", retryable)}</span>}
               </div>
               {jobs.running ? (
                 <Button size="sm" variant="danger" onClick={jobs.stop}>
-                  <Square size={11} strokeWidth={2.2} /> 停止
+                  <Square size={11} strokeWidth={2.2} /> {t("停止")}
                 </Button>
               ) : (
                 <>
                   <Button size="sm" variant="primary" onClick={jobs.runAll} disabled={!queued}>
                     <Play size={12} strokeWidth={2} />
-                    <span className="tnum">{queued ? `全部解压（${queued}）` : "全部解压"}</span>
+                    <span className="tnum">{queued ? t("全部解压（{0}）", queued) : t("全部解压")}</span>
                   </Button>
-                  <Button size="sm" onClick={jobs.retryFailed} disabled={!retryable} title="用当前候选密码和各自补充的密码，批量重跑所有失败 / 缺密码项">
-                    <RotateCcw size={12} strokeWidth={2} /> 重试失败项
+                  <Button size="sm" onClick={jobs.retryFailed} disabled={!retryable} title={t("用当前候选密码和各自补充的密码，批量重跑所有失败 / 缺密码项")}>
+                    <RotateCcw size={12} strokeWidth={2} /> {t("重试失败项")}
                   </Button>
                 </>
               )}
-              <Button size="sm" onClick={() => onOpenInBrowser(outputs)} disabled={!outputs.length} title="把所有解压结果一起加载到「筛选预览」">
-                <Eye size={13} strokeWidth={1.9} /> 全部结果去预览
+              <Button size="sm" onClick={() => onOpenInBrowser(outputs)} disabled={!outputs.length} title={t("把所有解压结果一起加载到「筛选预览」")}>
+                <Eye size={13} strokeWidth={1.9} /> {t("全部结果去预览")}
               </Button>
               <Button size="sm" variant="ghost" onClick={jobs.clearDone} disabled={!done}>
-                清空已完成
+                {t("清空已完成")}
               </Button>
-              <Button size="icon-sm" variant="ghost" onClick={jobs.clearAll} disabled={jobs.running} title="清空队列（不会删除任何文件）">
+              <Button size="icon-sm" variant="ghost" onClick={jobs.clearAll} disabled={jobs.running} title={t("清空队列（不会删除任何文件）")}>
                 <Trash2 size={14} strokeWidth={1.75} />
               </Button>
             </div>
@@ -414,11 +415,11 @@ export default function UnpackPage({
               className="du-ease tnum flex h-9 w-full items-center gap-1.5 border-t border-hairline px-4 text-[12px] text-ink-3 hover:bg-canvas hover:text-ink-2"
             >
               {showLog ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-              {showLog ? "收起详细日志" : `展开详细日志（${allLogs.length} 条）`}
+              {showLog ? t("收起详细日志") : t("展开详细日志（{0} 条）", allLogs.length)}
             </button>
             {showLog && (
               <div className="selectable max-h-60 overflow-auto border-t border-hairline bg-canvas px-4 py-3 font-mono text-[11.5px] leading-relaxed text-ink-2">
-                {allLogs.length === 0 && <div className="text-ink-3">暂无日志</div>}
+                {allLogs.length === 0 && <div className="text-ink-3">{t("暂无日志")}</div>}
                 {allLogs.map((l, i) => (
                   <div key={i} className={cx("truncate", l.level === "error" && "text-danger", l.level === "warn" && "text-warn", l.level === "success" && "text-ok")}>
                     <span className="text-ink-3">

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 🔐 Security issue / 安全问题
+    url: https://github.com/Qiuizi/DeepUnpack/security/advisories/new
+    about: Please report vulnerabilities privately / 请私下报告安全漏洞
+  - name: 🌐 Website / 官网
+    url: https://deepunpack.vercel.app
+    about: Downloads, features and FAQ / 下载、功能与常见问题

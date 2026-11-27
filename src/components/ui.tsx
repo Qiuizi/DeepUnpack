@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { CheckCircle2, Info, X, XCircle } from "lucide-react";
 import { cx } from "../lib/format";
+import { t } from "../lib/i18n";
 
 export const ICON = { size: 16, strokeWidth: 1.75 } as const;
 
@@ -226,7 +227,7 @@ export function Dialog({
       >
         <div className="flex h-[52px] shrink-0 items-center justify-between px-5">
           <div className="text-[15px] font-semibold text-ink">{title}</div>
-          <button onClick={onClose} className="du-ease -mr-1.5 flex h-7 w-7 items-center justify-center rounded-full text-ink-3 hover:bg-hover hover:text-ink" aria-label="关闭">
+          <button onClick={onClose} className="du-ease -mr-1.5 flex h-7 w-7 items-center justify-center rounded-full text-ink-3 hover:bg-hover hover:text-ink" aria-label={t("关闭")}>
             <X size={15} strokeWidth={1.9} />
           </button>
         </div>

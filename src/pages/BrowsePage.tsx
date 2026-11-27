@@ -9,6 +9,7 @@ import type { FileEntry, FileKind } from "../lib/types";
 import { Button, Checkbox, Dialog, EmptyState, Kbd, Segmented, Toggle, useToast } from "../components/ui";
 import { KIND_ICON, Thumb } from "../components/Thumb";
 import { PreviewModal, RenameInline } from "../components/PreviewModal";
+import { t } from "../lib/i18n";
 
 type Cat = "all" | FileKind;
 const CATS: { id: Cat; label: string }[] = [
@@ -198,11 +199,11 @@ export default function BrowsePage({
       kind: "success",
       text,
       action: {
-        label: "撤销",
+        label: t("撤销"),
         run: async () => {
           try {
             const r = await api.undoLast();
-            toast({ kind: "success", text: `已撤销：${r.label}` });
+            toast({ kind: "success", text: t("已撤销：{0}", r.label) });
             load();
           } catch (e) {
             toast({ kind: "error", text: errText(e) });
@@ -214,21 +215,21 @@ export default function BrowsePage({
   const paths = () => selectedList.map((f) => f.path);
 
   const doMove = async () => {
-    const dest = await openDialog({ directory: true, multiple: false, title: `把 ${selCount} 个文件移动到…`, defaultPath: roots[0] }).catch(() => null);
+    const dest = await openDialog({ directory: true, multiple: false, title: t("把 {0} 个文件移动到…", selCount), defaultPath: roots[0] }).catch(() => null);
     if (typeof dest !== "string") return;
     const r = await api.moveFiles(paths(), dest);
-    if (r.failed.length) toast({ kind: "error", text: `${r.failed.length} 个移动失败：${r.failed[0].reason}` });
-    undoToast(`已移动 ${r.ok.length} 个文件`);
+    if (r.failed.length) toast({ kind: "error", text: t("{0} 个移动失败：{1}", r.failed.length, r.failed[0].reason) });
+    undoToast(t("已移动 {0} 个文件", r.ok.length));
     clearSel();
     load();
   };
 
   const doOrganize = async () => {
-    const base = await openDialog({ directory: true, multiple: false, title: "归类到哪个目录？将在其中创建 图片/视频/音频/文档… 子文件夹", defaultPath: roots[0] }).catch(() => null);
+    const base = await openDialog({ directory: true, multiple: false, title: t("归类到哪个目录？将在其中创建 图片/视频/音频/文档… 子文件夹"), defaultPath: roots[0] }).catch(() => null);
     if (typeof base !== "string") return;
     const r = await api.organizeByType(paths(), base);
-    if (r.failed.length) toast({ kind: "error", text: `${r.failed.length} 个归类失败：${r.failed[0].reason}` });
-    undoToast(`已按类型归类 ${r.ok.length} 个文件`);
+    if (r.failed.length) toast({ kind: "error", text: t("{0} 个归类失败：{1}", r.failed.length, r.failed[0].reason) });
+    undoToast(t("已按类型归类 {0} 个文件", r.ok.length));
     clearSel();
     if (!roots.some((x) => base.toLowerCase().startsWith(x.toLowerCase()))) setRoots([...roots, base]);
     else load();
@@ -237,24 +238,24 @@ export default function BrowsePage({
   const doDelete = async () => {
     setConfirmDel(false);
     const r = await api.deleteFiles(paths(), permanent);
-    if (r.failed.length) toast({ kind: "error", text: `${r.failed.length} 个删除失败：${r.failed[0].reason}` });
-    toast({ kind: "success", text: r.toTrash ? `已将 ${r.deleted.length} 个文件移入回收站` : `已永久删除 ${r.deleted.length} 个文件` });
+    if (r.failed.length) toast({ kind: "error", text: t("{0} 个删除失败：{1}", r.failed.length, r.failed[0].reason) });
+    toast({ kind: "success", text: r.toTrash ? t("已将 {0} 个文件移入回收站", r.deleted.length) : t("已永久删除 {0} 个文件", r.deleted.length) });
     clearSel();
     setPermanent(false);
     load();
   };
 
   const pickRoot = async () => {
-    const p = await openDialog({ directory: true, multiple: true, title: "选择要浏览的目录" }).catch(() => null);
+    const p = await openDialog({ directory: true, multiple: true, title: t("选择要浏览的目录") }).catch(() => null);
     if (p) setRoots(Array.isArray(p) ? p : [p]);
   };
 
   if (!roots.length) {
     return (
       <div className={cx("du-ease h-full", dragging && "bg-accent-soft")}>
-        <EmptyState icon={<FolderOpen size={22} strokeWidth={1.6} />} title="选择一个文件夹，开始筛选与预览" desc="也可以把文件夹拖进来，或在「解到底」完成后点「查看结果」直接跳过来。">
+        <EmptyState icon={<FolderOpen size={22} strokeWidth={1.6} />} title={t("选择一个文件夹，开始筛选与预览")} desc={t("也可以把文件夹拖进来，或在「解到底」完成后点「查看结果」直接跳过来。")}>
           <Button variant="primary" onClick={pickRoot}>
-            <FolderOpen size={15} strokeWidth={1.75} /> 打开文件夹
+            <FolderOpen size={15} strokeWidth={1.75} /> {t("打开文件夹")}
           </Button>
         </EmptyState>
       </div>
@@ -276,17 +277,17 @@ export default function BrowsePage({
             <span key={r} className="inline-flex h-7 max-w-[420px] min-w-0 items-center gap-1.5 rounded-full bg-subtle pr-1 pl-2.5 text-[12.5px] text-ink" title={r}>
               <FolderOpen size={13} strokeWidth={1.75} className="shrink-0 text-accent" />
               <span className="truncate">{r}</span>
-              <button className="du-ease flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-ink-3 hover:bg-hover hover:text-ink" onClick={() => setRoots(roots.filter((x) => x !== r))} aria-label="移除">
+              <button className="du-ease flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-ink-3 hover:bg-hover hover:text-ink" onClick={() => setRoots(roots.filter((x) => x !== r))} aria-label={t("移除")}>
                 <X size={11} strokeWidth={2} />
               </button>
             </span>
           ))}
           <Button size="sm" variant="ghost" onClick={pickRoot}>
-            <FolderOpen size={14} strokeWidth={1.75} /> 打开文件夹
+            <FolderOpen size={14} strokeWidth={1.75} /> {t("打开文件夹")}
           </Button>
         </div>
-        <Toggle checked={recursive} onChange={setRecursive} label="包含子文件夹" />
-        <Button size="icon-sm" variant="ghost" onClick={load} title="刷新">
+        <Toggle checked={recursive} onChange={setRecursive} label={t("包含子文件夹")} />
+        <Button size="icon-sm" variant="ghost" onClick={load} title={t("刷新")}>
           <RefreshCw size={14} strokeWidth={1.75} className={cx(loading && "animate-spin")} />
         </Button>
       </div>
@@ -307,7 +308,7 @@ export default function BrowsePage({
                 }}
                 className={cx("du-ease flex h-7 shrink-0 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium", on ? "bg-ink text-canvas" : "text-ink-2 hover:bg-hover hover:text-ink")}
               >
-                {c.label}
+                {t(c.label)}
                 <span className={cx("tnum text-[11.5px]", on ? "opacity-60" : "text-ink-3")}>{n}</span>
               </button>
             );
@@ -320,7 +321,7 @@ export default function BrowsePage({
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => e.key === "Escape" && (setQ(""), (e.target as HTMLInputElement).blur())}
-            placeholder="搜索文件名"
+            placeholder={t("搜索文件名")}
             className="du-ease h-8 w-full rounded-[8px] border border-transparent bg-subtle pr-14 pl-8 text-[13px] text-ink outline-none placeholder:text-ink-3 focus:border-accent focus:bg-surface focus:ring-3 focus:ring-accent-soft"
           />
           <span className="pointer-events-none absolute top-1/2 right-2 flex -translate-y-1/2 gap-0.5">
@@ -333,13 +334,13 @@ export default function BrowsePage({
             value={sortKey}
             onChange={(e) => setSortKey(e.target.value as SortKey)}
             className="du-ease h-8 cursor-pointer appearance-none rounded-l-[8px] bg-subtle py-0 pr-2 pl-3 text-[12.5px] font-medium text-ink-2 outline-none hover:text-ink"
-            title="排序方式"
+            title={t("排序方式")}
           >
-            <option value="name">按名称</option>
-            <option value="size">按大小</option>
-            <option value="modified">按时间</option>
+            <option value="name">{t("按名称")}</option>
+            <option value="size">{t("按大小")}</option>
+            <option value="modified">{t("按时间")}</option>
           </select>
-          <button onClick={() => setAsc(!asc)} title={asc ? "升序" : "降序"} className="du-ease flex h-8 w-7 items-center justify-center rounded-r-[8px] border-l border-hairline bg-subtle text-ink-2 hover:text-ink">
+          <button onClick={() => setAsc(!asc)} title={asc ? t("升序") : t("降序")} className="du-ease flex h-8 w-7 items-center justify-center rounded-r-[8px] border-l border-hairline bg-subtle text-ink-2 hover:text-ink">
             {asc ? <ArrowUp size={13} strokeWidth={2} /> : <ArrowDown size={13} strokeWidth={2} />}
           </button>
         </div>
@@ -347,8 +348,8 @@ export default function BrowsePage({
           value={view}
           onChange={setView}
           options={[
-            { value: "grid", label: <LayoutGrid size={14} strokeWidth={1.75} />, title: "网格" },
-            { value: "list", label: <List size={14} strokeWidth={1.75} />, title: "列表" },
+            { value: "grid", label: <LayoutGrid size={14} strokeWidth={1.75} />, title: t("网格") },
+            { value: "list", label: <List size={14} strokeWidth={1.75} />, title: t("列表") },
           ]}
         />
       </div>
@@ -357,23 +358,23 @@ export default function BrowsePage({
       <div className="tnum flex h-9 shrink-0 items-center gap-3 px-5 text-[12px] text-ink-3">
         <Checkbox checked={allShownSelected} indeterminate={!allShownSelected && selectedList.length > 0} onChange={(v) => (v ? selectAll() : clearSel())} />
         <span className="text-ink-2">
-          {shown.length} 个文件 · {formatBytes(shown.reduce((s, f) => s + f.size, 0))}
-          {truncated && <span className="text-warn"> · 文件过多，仅显示前 50000 个</span>}
+          {t("{0} 个文件 · {1}", shown.length, formatBytes(shown.reduce((s, f) => s + f.size, 0)))}
+          {truncated && <span className="text-warn"> {t("· 文件过多，仅显示前 50000 个")}</span>}
         </span>
         <button className="du-ease hover:text-accent" onClick={selectAll}>
-          全选
+          {t("全选")}
         </button>
         <button className="du-ease hover:text-accent" onClick={invert}>
-          反选
+          {t("反选")}
         </button>
         <span className="ml-auto hidden items-center gap-1.5 lg:flex">
-          <Kbd>Space</Kbd> 预览 <Kbd>Shift</Kbd> 连选 <Kbd>F2</Kbd> 改名
+          <Kbd>Space</Kbd> {t("预览")} <Kbd>Shift</Kbd> {t("连选")} <Kbd>F2</Kbd> {t("改名")}
         </span>
       </div>
 
       {/* 内容 */}
       <div className="min-h-0 flex-1 overflow-auto px-5 pt-1">
-        {!loading && shown.length === 0 && <EmptyState icon={<Search size={22} strokeWidth={1.6} />} title="没有匹配的文件" />}
+        {!loading && shown.length === 0 && <EmptyState icon={<Search size={22} strokeWidth={1.6} />} title={t("没有匹配的文件")} />}
         {view === "grid" ? (
           <div className="grid gap-x-4 gap-y-4" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(164px, 1fr))" }}>
             {visible.map((f, i) => {
@@ -408,13 +409,13 @@ export default function BrowsePage({
                         <div className={cx("min-w-0 flex-1 truncate text-[12.5px] font-medium", sel ? "text-accent" : "text-ink")} title={f.name}>
                           {f.name}
                         </div>
-                        <button onClick={(e) => startRename(e, f.path)} className="du-ease rounded-[5px] p-0.5 text-ink-3 opacity-0 group-hover:opacity-100 hover:bg-hover hover:text-ink" title="改名（F2）">
+                        <button onClick={(e) => startRename(e, f.path)} className="du-ease rounded-[5px] p-0.5 text-ink-3 opacity-0 group-hover:opacity-100 hover:bg-hover hover:text-ink" title={t("改名（F2）")}>
                           <Pencil size={12} strokeWidth={1.75} />
                         </button>
                       </div>
                     )}
                     <div className="tnum mt-0.5 truncate text-[11.5px] text-ink-3">
-                      {formatBytes(f.size)} · {f.ext ? f.ext.toUpperCase() : KIND_LABEL[f.kind]}
+                      {formatBytes(f.size)} · {f.ext ? f.ext.toUpperCase() : t(KIND_LABEL[f.kind])}
                       {f.relDir && ` · ${f.relDir}`}
                     </div>
                   </div>
@@ -427,11 +428,11 @@ export default function BrowsePage({
             <div className="sticky top-0 z-[1] flex h-8 items-center gap-3 border-b border-hairline bg-surface px-3 text-[11.5px] font-medium text-ink-3">
               <span className="w-4" />
               <span className="w-7" />
-              <span className="flex-1">名称</span>
-              <span className="w-44">位置</span>
-              <span className="w-20 text-right">大小</span>
-              <span className="w-14">类型</span>
-              <span className="w-32 text-right">修改时间</span>
+              <span className="flex-1">{t("名称")}</span>
+              <span className="w-44">{t("位置")}</span>
+              <span className="w-20 text-right">{t("大小")}</span>
+              <span className="w-14">{t("类型")}</span>
+              <span className="w-32 text-right">{t("修改时间")}</span>
               <span className="w-6" />
             </div>
             {visible.map((f, i) => {
@@ -464,9 +465,9 @@ export default function BrowsePage({
                     {f.relDir || "—"}
                   </div>
                   <div className="tnum w-20 text-right text-[12px] text-ink-2">{formatBytes(f.size)}</div>
-                  <div className="w-14 truncate text-[12px] text-ink-3">{KIND_LABEL[f.kind]}</div>
+                  <div className="w-14 truncate text-[12px] text-ink-3">{t(KIND_LABEL[f.kind])}</div>
                   <div className="tnum w-32 text-right text-[12px] text-ink-3">{formatTime(f.modified)}</div>
-                  <button onClick={(e) => startRename(e, f.path)} className="du-ease w-6 rounded-[5px] p-1 text-ink-3 opacity-0 group-hover:opacity-100 hover:bg-hover hover:text-ink" title="改名（F2）">
+                  <button onClick={(e) => startRename(e, f.path)} className="du-ease w-6 rounded-[5px] p-1 text-ink-3 opacity-0 group-hover:opacity-100 hover:bg-hover hover:text-ink" title={t("改名（F2）")}>
                     <Pencil size={13} strokeWidth={1.75} />
                   </button>
                 </div>
@@ -477,7 +478,7 @@ export default function BrowsePage({
         {shown.length > limit && (
           <div className="mt-5 flex justify-center">
             <Button onClick={() => setLimit(limit + PAGE * 2)}>
-              再显示 {Math.min(PAGE * 2, shown.length - limit)} 个（共 {shown.length}）
+              {t("再显示 {0} 个（共 {1}）", Math.min(PAGE * 2, shown.length - limit), shown.length)}
             </Button>
           </div>
         )}
@@ -488,22 +489,22 @@ export default function BrowsePage({
       {selCount > 0 && (
         <div className="pointer-events-none absolute inset-x-0 bottom-5 z-30 flex justify-center px-6">
           <div className="du-glass du-pop du-rise pointer-events-auto flex items-center gap-0.5 rounded-full border border-glass py-1.5 pr-1.5 pl-4 text-[13px]">
-            <span className="tnum mr-2 font-semibold whitespace-nowrap text-ink">已选 {selCount} 项</span>
+            <span className="tnum mr-2 font-semibold whitespace-nowrap text-ink">{t("已选 {0} 项", selCount)}</span>
             <button
               onClick={() => onSendToRename(selectedList.map((f) => f.path))}
               className="du-ease mr-1 flex h-8 items-center gap-1.5 rounded-full bg-accent px-3.5 font-medium whitespace-nowrap text-white hover:bg-accent-hover active:scale-[0.98]"
             >
-              <TextCursorInput size={14} strokeWidth={1.9} /> 送去重命名
+              <TextCursorInput size={14} strokeWidth={1.9} /> {t("送去重命名")}
             </button>
             {[
-              { icon: FolderInput, label: "移动", run: doMove },
-              { icon: FolderTree, label: "按类型归类", run: doOrganize },
+              { icon: FolderInput, label: t("移动"), run: doMove },
+              { icon: FolderTree, label: t("按类型归类"), run: doOrganize },
               {
                 icon: Copy,
-                label: "复制路径",
+                label: t("复制路径"),
                 run: () => {
                   navigator.clipboard.writeText(selectedList.map((f) => f.path).join("\r\n"));
-                  toast({ kind: "success", text: `已复制 ${selectedList.length} 个路径` });
+                  toast({ kind: "success", text: t("已复制 {0} 个路径", selectedList.length) });
                 },
               },
             ].map((a) => (
@@ -512,10 +513,10 @@ export default function BrowsePage({
               </button>
             ))}
             <button onClick={() => setConfirmDel(true)} className="du-ease flex h-8 items-center gap-1.5 rounded-full px-3 whitespace-nowrap text-ink-2 hover:bg-danger-soft hover:text-danger">
-              <Trash2 size={14} strokeWidth={1.75} /> 移至回收站
+              <Trash2 size={14} strokeWidth={1.75} /> {t("移至回收站")}
             </button>
             <div className="mx-1 h-5 w-px bg-hairline" />
-            <button onClick={clearSel} className="du-ease flex h-8 w-8 items-center justify-center rounded-full text-ink-3 hover:bg-hover hover:text-ink" title="取消选择（Esc）" aria-label="取消选择">
+            <button onClick={clearSel} className="du-ease flex h-8 w-8 items-center justify-center rounded-full text-ink-3 hover:bg-hover hover:text-ink" title={t("取消选择（Esc）")} aria-label={t("取消选择")}>
               <X size={15} strokeWidth={1.75} />
             </button>
           </div>
@@ -525,31 +526,31 @@ export default function BrowsePage({
       <Dialog
         open={confirmDel}
         onClose={() => setConfirmDel(false)}
-        title={`删除 ${selCount} 个文件？`}
+        title={t("删除 {0} 个文件？", selCount)}
         footer={
           <>
             <Button variant="ghost" onClick={() => setConfirmDel(false)}>
-              取消
+              {t("取消")}
             </Button>
             <Button variant="danger" onClick={doDelete}>
-              <Trash2 size={14} strokeWidth={1.75} /> {permanent ? "永久删除" : "移至回收站"}
+              <Trash2 size={14} strokeWidth={1.75} /> {permanent ? t("永久删除") : t("移至回收站")}
             </Button>
           </>
         }
       >
         <div className="space-y-3 text-[13px] text-ink-2">
-          <p>默认移入系统回收站，可以随时从回收站恢复。</p>
+          <p>{t("默认移入系统回收站，可以随时从回收站恢复。")}</p>
           <div className="max-h-32 overflow-auto rounded-[8px] bg-canvas p-2.5 font-mono text-[12px] text-ink-2">
             {selectedList.slice(0, 50).map((f) => (
               <div key={f.path} className="truncate">
                 {f.name}
               </div>
             ))}
-            {selectedList.length > 50 && <div>… 还有 {selectedList.length - 50} 个</div>}
+            {selectedList.length > 50 && <div>{t("… 还有 {0} 个", selectedList.length - 50)}</div>}
           </div>
           <label className="flex cursor-pointer items-center gap-2 text-danger">
             <input type="checkbox" className="accent-[var(--danger)]" checked={permanent} onChange={(e) => setPermanent(e.target.checked)} />
-            永久删除（不进回收站，无法恢复）
+            {t("永久删除（不进回收站，无法恢复）")}
           </label>
         </div>
       </Dialog>

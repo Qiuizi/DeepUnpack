@@ -8,11 +8,13 @@ pub mod journal;
 pub mod passwords;
 pub mod renamer;
 pub mod sevenzip;
+pub mod shell_ext;
 
 use extractor::{ExtractCtx, ExtractEvent, ExtractOptions, ExtractReport, FailedItem};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
 
 static CANCEL: AtomicBool = AtomicBool::new(false);
@@ -23,6 +25,8 @@ pub struct Settings {
     pub seven_zip_path: String,
     pub ffmpeg_path: String,
     pub options: Option<ExtractOptions>,
+    /// 右键菜单文案（跟随界面语言）
+    pub context_menu_label: String,
 }
 
 fn data_dir(app: &AppHandle) -> PathBuf {
@@ -68,6 +72,10 @@ fn save_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
 struct Tools {
     seven_zip: Option<String>,
     seven_zip_version: Option<String>,
+    /// custom | env | bundled | system
+    seven_zip_source: Option<sevenzip::EngineSource>,
+    /// 是否正在使用随应用内置的 7-Zip（开箱即用）
+    seven_zip_bundled: bool,
     ffmpeg: Option<String>,
 }
 
@@ -75,10 +83,12 @@ struct Tools {
 async fn detect_tools(app: AppHandle) -> Result<Tools, String> {
     let s = load_settings(&app);
     blocking(move || {
-        let sz = sevenzip::detect(Some(&s.seven_zip_path));
+        let sz = sevenzip::detect_with_source(Some(&s.seven_zip_path));
         Tools {
-            seven_zip_version: sz.as_ref().and_then(|p| sevenzip::version(p)),
-            seven_zip: sz.map(|p| p.display().to_string()),
+            seven_zip_version: sz.as_ref().and_then(|(p, _)| sevenzip::version(p)),
+            seven_zip_source: sz.as_ref().map(|(_, src)| *src),
+            seven_zip_bundled: matches!(sz, Some((_, sevenzip::EngineSource::Bundled))),
+            seven_zip: sz.map(|(p, _)| p.display().to_string()),
             ffmpeg: sevenzip::detect_ffmpeg(Some(&s.ffmpeg_path)).map(|p| p.display().to_string()),
         }
     })
@@ -159,7 +169,7 @@ struct JobEvent {
 fn make_ctx_parts(app: &AppHandle, passwords: Vec<String>) -> Result<(PathBuf, Vec<String>, Vec<String>), String> {
     let s = load_settings(app);
     let exe = sevenzip::detect(Some(&s.seven_zip_path))
-        .ok_or_else(|| "未找到 7-Zip / NanaZip，请安装 7-Zip 或在设置里指定 7z.exe 路径".to_string())?;
+        .ok_or_else(|| "未找到 7-Zip 引擎：内置引擎缺失且系统未安装 7-Zip / NanaZip，请重新安装 DeepUnpack 或在设置里指定 7z.exe 路径".to_string())?;
     let book = passwords::PasswordBook::load(&book_path(app)).ordered();
     let session: Vec<String> = passwords.into_iter().flat_map(|p| passwords::split_candidates(&p)).collect();
     Ok((exe, session, book))
@@ -341,10 +351,86 @@ async fn delete_files(paths: Vec<String>, permanent: bool) -> Result<batch::Dele
     blocking(move || batch::delete_files(&paths, permanent)).await
 }
 
+// ---------- Windows 系统集成 ----------
+
+/// 启动参数里带进来的文件 / 文件夹（右键菜单或命令行），前端就绪后取走一次。
+struct StartupPaths(Mutex<Vec<String>>);
+
+/// 从命令行参数中挑出存在的路径（相对路径按 `cwd` 解析），忽略 `--xxx` 之类的开关。
+fn paths_from_args<I: IntoIterator<Item = String>>(args: I, cwd: &Path) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for a in args {
+        let a = a.trim().trim_matches('"').to_string();
+        if a.is_empty() || a.starts_with("--") {
+            continue;
+        }
+        let p = PathBuf::from(&a);
+        let p = if p.is_absolute() { p } else { cwd.join(p) };
+        if p.exists() {
+            let s = p.display().to_string();
+            if !out.contains(&s) {
+                out.push(s);
+            }
+        }
+    }
+    out
+}
+
+#[tauri::command]
+fn take_startup_paths(state: tauri::State<StartupPaths>) -> Vec<String> {
+    std::mem::take(&mut *state.0.lock().unwrap())
+}
+
+#[tauri::command]
+fn context_menu_status() -> shell_ext::ContextMenuStatus {
+    shell_ext::is_context_menu_enabled()
+}
+
+#[tauri::command]
+fn set_context_menu(app: AppHandle, enabled: bool, label: Option<String>) -> Result<shell_ext::ContextMenuStatus, String> {
+    let st = shell_ext::set_context_menu_enabled(enabled, label.as_deref())?;
+    if let Some(l) = label {
+        let mut s = load_settings(&app);
+        s.context_menu_label = l;
+        let _ = save_settings(app, s);
+    }
+    Ok(st)
+}
+
+fn focus_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let startup = paths_from_args(std::env::args().skip(1), &cwd);
     tauri::Builder::default()
+        // 单实例必须最先注册：第二次启动（右键菜单 / 命令行）时把路径转交给已运行的窗口
+        .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            let paths = paths_from_args(argv.into_iter().skip(1), Path::new(&cwd));
+            focus_main(app);
+            if !paths.is_empty() {
+                let _ = app.emit("deep-unpack://open-paths", paths);
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
+        .manage(StartupPaths(Mutex::new(startup)))
+        .setup(|app| {
+            let mut dirs = Vec::new();
+            if let Ok(d) = app.path().resource_dir() {
+                dirs.push(d);
+            }
+            sevenzip::register_resource_dirs(dirs);
+            // 便携版被移动位置后，自动把已开启的右键菜单指向新位置
+            let label = load_settings(app.handle()).context_menu_label;
+            std::thread::spawn(move || shell_ext::refresh_if_stale(Some(&label)));
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             get_settings,
             save_settings,
@@ -369,7 +455,31 @@ pub fn run() {
             move_files,
             organize_by_type,
             delete_files,
+            take_startup_paths,
+            context_menu_status,
+            set_context_menu,
         ])
         .run(tauri::generate_context!())
         .expect("error while running DeepUnpack");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn startup_args_keep_existing_paths_only() {
+        let tmp = tempfile::tempdir().unwrap();
+        let f = tmp.path().join("a.zip");
+        std::fs::write(&f, b"x").unwrap();
+        let args = vec![
+            "--flag".to_string(),
+            "a.zip".to_string(),
+            f.display().to_string(),
+            tmp.path().join("missing.7z").display().to_string(),
+            tmp.path().display().to_string(),
+        ];
+        let got = paths_from_args(args, tmp.path());
+        assert_eq!(got, vec![f.display().to_string(), tmp.path().display().to_string()]);
+    }
 }

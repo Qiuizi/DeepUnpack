@@ -5,6 +5,7 @@ import { uid } from "./format";
 import { isDemo, isTauri } from "./env";
 import { demoJobs } from "./demo";
 import type { ExtractEvent, ExtractOptions, ExtractReport, Job } from "./types";
+import { t } from "./i18n";
 
 const MAX_LOGS = 400;
 
@@ -63,9 +64,9 @@ export function useJobs(options: ExtractOptions, sessionPasswords: string[], toa
             extraPasswords: [],
           }));
         setJobs((xs) => [...xs, ...fresh]);
-        if (fresh.length) toast({ kind: "success", text: `已加入 ${fresh.length} 个压缩包${res.items.length > fresh.length ? `（${res.items.length - fresh.length} 个已在队列中）` : ""}` });
-        else if (!res.items.length) toast({ kind: "info", text: "没有发现压缩包" });
-        if (res.skipped.length) toast({ kind: "info", text: `${res.skipped.length} 个文件不是压缩包，已跳过` });
+        if (fresh.length) toast({ kind: "success", text: t("已加入 {0} 个压缩包", fresh.length) + (res.items.length > fresh.length ? t("（{0} 个已在队列中）", res.items.length - fresh.length) : "") });
+        else if (!res.items.length) toast({ kind: "info", text: t("没有发现压缩包") });
+        if (res.skipped.length) toast({ kind: "info", text: t("{0} 个文件不是压缩包，已跳过", res.skipped.length) });
         return fresh.length;
       } catch (e) {
         toast({ kind: "error", text: errText(e) });
@@ -136,7 +137,7 @@ export function useJobs(options: ExtractOptions, sessionPasswords: string[], toa
       } finally {
         setRunning(false);
       }
-      if (ok + bad > 0) toast({ kind: bad ? "info" : "success", text: `批量完成：成功 ${ok} 个${bad ? `，待处理 ${bad} 个` : ""}` });
+      if (ok + bad > 0) toast({ kind: bad ? "info" : "success", text: t("批量完成：成功 {0} 个", ok) + (bad ? t("，待处理 {0} 个", bad) : "") });
     },
     [running, runOne, toast],
   );

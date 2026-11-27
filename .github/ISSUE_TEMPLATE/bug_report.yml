@@ -1,0 +1,67 @@
+name: 🐞 Bug report / 问题反馈
+description: Something doesn't work as expected / 功能异常或报错
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！请**不要**贴出真实密码或包含隐私的路径。
+        Thanks for reporting! Please **don't** paste real passwords or private paths.
+  - type: input
+    id: version
+    attributes:
+      label: Version / 版本
+      description: Settings → About / 设置 → 关于
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: build
+    attributes:
+      label: Build / 安装方式
+      options:
+        - Installer (setup.exe) / 安装版
+        - Portable zip / 便携版
+        - Built from source / 源码构建
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Windows version / 系统版本
+      placeholder: "Windows 11 24H2"
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area / 功能区域
+      multiple: true
+      options:
+        - Deep unpack / 解到底
+        - Browse & preview / 筛选预览
+        - Batch rename / 批量重命名
+        - Password book / 密码本
+        - Context menu / 右键菜单
+        - Settings / 设置
+        - Other / 其他
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened? / 发生了什么
+      description: Steps to reproduce, expected vs. actual / 复现步骤、期望结果与实际结果
+      placeholder: |
+        1. 拖入 xxx.7z（2 层嵌套，第二层伪装成 .jpg）
+        2. 点「全部解压」
+        3. 停在「部分完成」，提示 …
+    validations:
+      required: true
+  - type: textarea
+    id: archive
+    attributes:
+      label: Archive info / 压缩包信息
+      description: Format, size, layers, split volumes, encrypted file names… / 格式、体积、层数、是否分卷、是否加密文件名…
+  - type: textarea
+    id: log
+    attributes:
+      label: Log / 详细日志
+      description: Queue → "Show detailed log", copy the relevant lines / 队列底部「展开详细日志」后复制相关行
+      render: text

@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 export function formatBytes(n: number): string {
   if (!n) return "0 B";
   const u = ["B", "KB", "MB", "GB", "TB"];
@@ -17,7 +18,7 @@ export function formatDuration(ms: number): string {
   if (ms < 1000) return `${ms} ms`;
   const s = ms / 1000;
   if (s < 60) return `${s.toFixed(1)} s`;
-  return `${Math.floor(s / 60)} 分 ${Math.round(s % 60)} 秒`;
+  return t("{0} 分 {1} 秒", Math.floor(s / 60), Math.round(s % 60));
 }
 
 export function baseName(p: string): string {

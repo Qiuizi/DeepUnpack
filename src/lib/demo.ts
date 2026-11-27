@@ -305,9 +305,20 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export async function demoInvoke(cmd: string, args: Record<string, unknown>): Promise<unknown> {
   switch (cmd) {
     case "get_settings":
-      return { sevenZipPath: "", ffmpegPath: "", options: null };
+      return { sevenZipPath: "", ffmpegPath: "", options: null, contextMenuLabel: "" };
     case "detect_tools":
-      return { sevenZip: "C:\\Program Files\\NanaZip\\7z.exe", sevenZipVersion: "7-Zip 24.09", ffmpeg: "C:\\Tools\\ffmpeg\\bin\\ffmpeg.exe" };
+      return {
+        sevenZip: "C:\\Program Files\\DeepUnpack\\resources\\7zip\\7z.exe",
+        sevenZipVersion: "7-Zip 26.06 (x64)",
+        sevenZipSource: "bundled",
+        sevenZipBundled: true,
+        ffmpeg: "C:\\Tools\\ffmpeg\\bin\\ffmpeg.exe",
+      };
+    case "context_menu_status":
+    case "set_context_menu":
+      return { supported: true, enabled: args.enabled !== false, command: null, upToDate: true, exePath: "C:\\Program Files\\DeepUnpack\\deep-unpack.exe" };
+    case "take_startup_paths":
+      return [];
     case "expand_inputs":
       return { items: [], skipped: [] };
     case "extract_job":

@@ -192,9 +192,15 @@ export interface DeleteResult {
   toTrash: boolean;
 }
 
+export type EngineSource = "custom" | "env" | "bundled" | "system";
+
 export interface Tools {
   sevenZip: string | null;
   sevenZipVersion: string | null;
+  /** 7z 引擎来源 */
+  sevenZipSource: EngineSource | null;
+  /** 是否正在使用随应用内置的 7-Zip */
+  sevenZipBundled: boolean;
   ffmpeg: string | null;
 }
 
@@ -202,4 +208,13 @@ export interface Settings {
   sevenZipPath: string;
   ffmpegPath: string;
   options: ExtractOptions | null;
+  contextMenuLabel?: string;
+}
+
+export interface ContextMenuStatus {
+  supported: boolean;
+  enabled: boolean;
+  command: string | null;
+  upToDate: boolean;
+  exePath: string;
 }

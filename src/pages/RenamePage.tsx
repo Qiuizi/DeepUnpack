@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { AlertCircle, ArrowDownAZ, ArrowRight, FilePlus2, FolderPlus, RotateCcw, Undo2, Wand2, X } from "lucide-react";
+import { AlertCircle, ArrowDownAZ, ArrowRight, Bookmark, FilePlus2, FolderPlus, Plus, RotateCcw, Undo2, Wand2, X } from "lucide-react";
 import { api, errText } from "../lib/api";
 import { baseName, cx, naturalCompare } from "../lib/format";
 import { diffChars } from "../lib/diff";
@@ -8,9 +8,153 @@ import { isDemo } from "../lib/env";
 import { demoRenameRules } from "../lib/demo";
 import { DEFAULT_RULES, type JournalEntry, type PreviewItem, type RenameRules } from "../lib/types";
 import { Button, Checkbox, EmptyState, Input, Segmented, Switch, useToast } from "../components/ui";
+import { getLang, t } from "../lib/i18n";
 
 type GroupKey = "find" | "affix" | "number" | "case" | "ext";
 const DEFAULT_ON: Record<GroupKey, boolean> = { find: true, affix: false, number: false, case: false, ext: false };
+
+/** 规则预设：当前组合规则（含各分组开关）的命名快照，持久化在 localStorage */
+interface RulePreset {
+  name: string;
+  rules: RenameRules;
+  on: Record<GroupKey, boolean>;
+  savedAt: number;
+}
+const PRESET_KEY = "deepunpack-rename-presets";
+
+function readPresets(): RulePreset[] {
+  if (isDemo) {
+    const en = getLang() === "en";
+    return [
+      { name: en ? "Trip photos by date" : "旅行照片按日期", rules: { ...DEFAULT_RULES, ...demoRenameRules }, on: { ...DEFAULT_ON, ext: true }, savedAt: 0 },
+      { name: en ? "Lowercase extensions" : "扩展名统一小写", rules: { ...DEFAULT_RULES, extMode: "lower" }, on: { ...DEFAULT_ON, find: false, ext: true }, savedAt: 0 },
+      { name: en ? "Number 001_" : "编号 001_", rules: { ...DEFAULT_RULES, numbering: { ...DEFAULT_RULES.numbering, enabled: true } }, on: { ...DEFAULT_ON, find: false, number: true }, savedAt: 0 },
+    ];
+  }
+  try {
+    const v = JSON.parse(localStorage.getItem(PRESET_KEY) ?? "[]");
+    if (!Array.isArray(v)) return [];
+    return v
+      .filter((p) => p && typeof p.name === "string" && p.rules && p.on)
+      .map((p) => ({
+        name: p.name,
+        rules: { ...DEFAULT_RULES, ...p.rules, numbering: { ...DEFAULT_RULES.numbering, ...p.rules.numbering } },
+        on: { ...DEFAULT_ON, ...p.on },
+        savedAt: Number(p.savedAt) || 0,
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function writePresets(list: RulePreset[]) {
+  if (isDemo) return;
+  try {
+    localStorage.setItem(PRESET_KEY, JSON.stringify(list));
+  } catch {
+    /* ignore */
+  }
+}
+
+const sameSetup = (a: { rules: RenameRules; on: Record<GroupKey, boolean> }, b: { rules: RenameRules; on: Record<GroupKey, boolean> }) =>
+  JSON.stringify([a.rules, a.on]) === JSON.stringify([b.rules, b.on]);
+
+function PresetBar({
+  rules,
+  on,
+  onApply,
+}: {
+  rules: RenameRules;
+  on: Record<GroupKey, boolean>;
+  onApply: (p: RulePreset) => void;
+}) {
+  const toast = useToast();
+  const [presets, setPresets] = useState<RulePreset[]>(readPresets);
+  const [naming, setNaming] = useState(false);
+  const [name, setName] = useState("");
+  const update = (list: RulePreset[]) => {
+    setPresets(list);
+    writePresets(list);
+  };
+  const save = () => {
+    const n = name.trim();
+    if (!n) return;
+    const exists = presets.some((p) => p.name === n);
+    const next: RulePreset = { name: n, rules, on, savedAt: Date.now() };
+    update(exists ? presets.map((p) => (p.name === n ? next : p)) : [...presets, next]);
+    toast({ kind: "success", text: exists ? t("已更新预设「{0}」", n) : t("已保存预设「{0}」", n) });
+    setName("");
+    setNaming(false);
+  };
+  const remove = (n: string) => {
+    const removed = presets.find((p) => p.name === n);
+    update(presets.filter((p) => p.name !== n));
+    toast({
+      kind: "info",
+      text: t("已删除预设「{0}」", n),
+      action: removed ? { label: t("撤销"), run: () => update([...readPresets().filter((p) => p.name !== n), removed]) } : undefined,
+    });
+  };
+  return (
+    <div className="space-y-2 border-b border-hairline px-4 py-2.5">
+      <div className="flex items-center gap-1.5">
+        <Bookmark size={13} strokeWidth={1.9} className="text-ink-3" />
+        <span className="flex-1 text-[12px] font-semibold text-ink-2">{t("规则预设")}</span>
+        <Button size="sm" variant="ghost" onClick={() => setNaming((v) => !v)} title={t("把当前规则组合保存为预设")}>
+          <Plus size={12} strokeWidth={2} /> {t("保存当前")}
+        </Button>
+      </div>
+      {naming && (
+        <div className="du-fade-in flex gap-1.5">
+          <Input
+            autoFocus
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") save();
+              else if (e.key === "Escape") setNaming(false);
+            }}
+            placeholder={t("预设名称，回车保存")}
+            className="h-7 text-[12.5px]"
+          />
+          <Button size="sm" variant="primary" disabled={!name.trim()} onClick={save}>
+            {t("保存")}
+          </Button>
+        </div>
+      )}
+      {presets.length > 0 ? (
+        <div className="flex flex-wrap gap-1.5">
+          {presets.map((p) => {
+            const cur = sameSetup(p, { rules, on });
+            return (
+              <span
+                key={p.name}
+                className={cx(
+                  "du-ease group flex h-6 max-w-full items-center rounded-full border pr-1 pl-2.5 text-[12px] font-medium",
+                  cur ? "border-accent bg-accent-soft text-accent" : "border-hairline bg-surface text-ink-2 hover:text-ink",
+                )}
+              >
+                <button className="truncate" onClick={() => onApply(p)} title={t("套用预设「{0}」", p.name)}>
+                  {p.name}
+                </button>
+                <button
+                  className="du-ease ml-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-ink-3 opacity-60 group-hover:opacity-100 hover:bg-danger-soft hover:text-danger"
+                  onClick={() => remove(p.name)}
+                  title={t("删除预设")}
+                  aria-label={t("删除预设")}
+                >
+                  <X size={10} strokeWidth={2.4} />
+                </button>
+              </span>
+            );
+          })}
+        </div>
+      ) : (
+        !naming && <div className="text-[11.5px] text-ink-3">{t("把常用的规则组合存起来，下次一键套用")}</div>
+      )}
+    </div>
+  );
+}
 
 /** 规则分组：抬头「规则名 + iOS 小开关」，关闭时折叠为一行 */
 function RuleGroup({ title, desc, on, onToggle, children }: { title: string; desc?: string; on: boolean; onToggle: (v: boolean) => void; children: React.ReactNode }) {
@@ -134,11 +278,11 @@ export default function RenamePage({
   const toggleGroup = (k: GroupKey) => (v: boolean) => setOn((o) => ({ ...o, [k]: v }));
 
   const addFiles = async () => {
-    const p = await openDialog({ multiple: true, directory: false, title: "选择要重命名的文件" }).catch(() => null);
+    const p = await openDialog({ multiple: true, directory: false, title: t("选择要重命名的文件") }).catch(() => null);
     if (p) setPaths((xs) => Array.from(new Set([...xs, ...(Array.isArray(p) ? p : [p])])));
   };
   const addFolder = async () => {
-    const p = await openDialog({ multiple: false, directory: true, title: "选择文件夹（添加其中的文件，不含子文件夹）" }).catch(() => null);
+    const p = await openDialog({ multiple: false, directory: true, title: t("选择文件夹（添加其中的文件，不含子文件夹）") }).catch(() => null);
     if (typeof p !== "string") return;
     const res = await api.scanDir(p, false);
     const fs = res.files.map((f) => f.path).sort((a, b) => naturalCompare(baseName(a), baseName(b)));
@@ -153,7 +297,7 @@ export default function RenamePage({
         const back = new Map(entry.ops.map((o) => [o.to.toLowerCase(), o.from]));
         setPaths((xs) => xs.map((p) => back.get(p.toLowerCase()) ?? p));
       }
-      toast({ kind: r.failed.length ? "error" : "success", text: `已撤销「${r.label}」：恢复 ${r.restored} 个${r.failed.length ? `，${r.failed.length} 个失败` : ""}` });
+      toast({ kind: r.failed.length ? "error" : "success", text: t("已撤销「{0}」：恢复 {1} 个", r.label, r.restored) + (r.failed.length ? t("，{0} 个失败", r.failed.length) : "") });
       refreshLast();
     } catch (e) {
       toast({ kind: "error", text: errText(e) });
@@ -167,7 +311,7 @@ export default function RenamePage({
       const map = new Map(r.ops.map((o) => [o.from, o.to]));
       setPaths((xs) => xs.map((p) => map.get(p) ?? p));
       setUnchecked((s) => new Set([...s].map((p) => map.get(p) ?? p)));
-      toast({ kind: "success", text: `已重命名 ${r.renamed} 个文件`, action: { label: "撤销", run: undo } });
+      toast({ kind: "success", text: t("已重命名 {0} 个文件", r.renamed), action: { label: t("撤销"), run: undo } });
       refreshLast();
     } catch (e) {
       toast({ kind: "error", text: errText(e) });
@@ -187,38 +331,47 @@ export default function RenamePage({
       <aside className="flex w-[320px] shrink-0 flex-col border-r border-hairline bg-canvas">
         <div className="flex h-12 shrink-0 items-center justify-between border-b border-hairline pr-2 pl-4">
           <div className="flex items-center gap-2 text-[13.5px] font-semibold text-ink">
-            <Wand2 size={15} strokeWidth={1.75} className="text-accent" /> 重命名规则
+            <Wand2 size={15} strokeWidth={1.75} className="text-accent" /> {t("重命名规则")}
           </div>
           <Button size="sm" variant="ghost" onClick={() => (setRules(DEFAULT_RULES), setOn(DEFAULT_ON))}>
-            <RotateCcw size={12} strokeWidth={2} /> 重置
+            <RotateCcw size={12} strokeWidth={2} /> {t("重置")}
           </Button>
         </div>
+        <PresetBar
+          rules={rules}
+          on={on}
+          onApply={(p) => {
+            setRules(p.rules);
+            setOn(p.on);
+            toast({ kind: "success", text: t("已套用预设「{0}」", p.name) });
+          }}
+        />
         <div className="min-h-0 flex-1 overflow-auto">
-          <RuleGroup title="查找与替换" desc="支持正则与 $1 分组引用" on={on.find} onToggle={toggleGroup("find")}>
+          <RuleGroup title={t("查找与替换")} desc={t("支持正则与 $1 分组引用")} on={on.find} onToggle={toggleGroup("find")}>
             <div className="relative">
-              <Input value={rules.find} onChange={(e) => set("find", e.target.value)} placeholder={rules.useRegex ? "正则，例如 IMG_(\\d+)" : "查找"} className="pr-[68px] font-mono" />
+              <Input value={rules.find} onChange={(e) => set("find", e.target.value)} placeholder={rules.useRegex ? t("正则，例如 IMG_(\\d+)") : t("查找")} className="pr-[68px] font-mono" />
               <div className="absolute top-1/2 right-1 flex -translate-y-1/2 gap-0.5">
-                <Chip on={rules.useRegex} onClick={() => set("useRegex", !rules.useRegex)} title="正则表达式">
+                <Chip on={rules.useRegex} onClick={() => set("useRegex", !rules.useRegex)} title={t("正则表达式")}>
                   .*
                 </Chip>
-                <Chip on={rules.caseSensitive} onClick={() => set("caseSensitive", !rules.caseSensitive)} title="区分大小写">
+                <Chip on={rules.caseSensitive} onClick={() => set("caseSensitive", !rules.caseSensitive)} title={t("区分大小写")}>
                   Aa
                 </Chip>
               </div>
             </div>
-            <Input value={rules.replace} onChange={(e) => set("replace", e.target.value)} placeholder={rules.useRegex ? "替换为，可用 $1 引用分组" : "替换为（留空即删除）"} className="font-mono" />
+            <Input value={rules.replace} onChange={(e) => set("replace", e.target.value)} placeholder={rules.useRegex ? t("替换为，可用 $1 引用分组") : t("替换为（留空即删除）")} className="font-mono" />
           </RuleGroup>
-          <RuleGroup title="前缀与后缀" desc="在文件名前后追加文字" on={on.affix} onToggle={toggleGroup("affix")}>
+          <RuleGroup title={t("前缀与后缀")} desc={t("在文件名前后追加文字")} on={on.affix} onToggle={toggleGroup("affix")}>
             <div className="flex gap-2">
-              <Input value={rules.prefix} onChange={(e) => set("prefix", e.target.value)} placeholder="前缀" />
-              <Input value={rules.suffix} onChange={(e) => set("suffix", e.target.value)} placeholder="后缀（扩展名前）" />
+              <Input value={rules.prefix} onChange={(e) => set("prefix", e.target.value)} placeholder={t("前缀")} />
+              <Input value={rules.suffix} onChange={(e) => set("suffix", e.target.value)} placeholder={t("后缀（扩展名前）")} />
             </div>
           </RuleGroup>
-          <RuleGroup title="自动编号" desc={`${numSample}${n.separator}文件名，可调起始、步长与补零`} on={on.number} onToggle={toggleGroup("number")}>
+          <RuleGroup title={t("自动编号")} desc={t("{0}{1}文件名，可调起始、步长与补零", numSample, n.separator)} on={on.number} onToggle={toggleGroup("number")}>
             <div className="flex gap-2">
-              <Num label="起始" value={n.start} onChange={(v) => setNum({ start: v })} />
-              <Num label="步长" value={n.step} onChange={(v) => setNum({ step: v })} />
-              <Num label="补零位数" min={0} value={n.pad} onChange={(v) => setNum({ pad: Math.max(0, Math.min(10, v)) })} />
+              <Num label={t("起始")} value={n.start} onChange={(v) => setNum({ start: v })} />
+              <Num label={t("步长")} value={n.step} onChange={(v) => setNum({ step: v })} />
+              <Num label={t("补零位数")} min={0} value={n.pad} onChange={(v) => setNum({ pad: Math.max(0, Math.min(10, v)) })} />
             </div>
             <div className="flex items-center gap-2">
               <Segmented
@@ -226,38 +379,38 @@ export default function RenamePage({
                 value={n.position}
                 onChange={(v) => setNum({ position: v })}
                 options={[
-                  { value: "prefix", label: "放前面" },
-                  { value: "suffix", label: "放后面" },
-                  { value: "replace", label: "替换主名" },
+                  { value: "prefix", label: t("放前面") },
+                  { value: "suffix", label: t("放后面") },
+                  { value: "replace", label: t("替换主名") },
                 ]}
               />
-              <Input value={n.separator} onChange={(e) => setNum({ separator: e.target.value })} placeholder="分隔" className="w-14 text-center font-mono" />
+              <Input value={n.separator} onChange={(e) => setNum({ separator: e.target.value })} placeholder={t("分隔")} className="w-14 text-center font-mono" />
             </div>
           </RuleGroup>
-          <RuleGroup title="大小写" desc="小写 / 大写 / 首字母大写" on={on.case} onToggle={toggleGroup("case")}>
+          <RuleGroup title={t("大小写")} desc={t("小写 / 大写 / 首字母大写")} on={on.case} onToggle={toggleGroup("case")}>
             <Segmented
               size="sm"
               value={rules.caseMode}
               onChange={(v) => set("caseMode", v)}
               options={[
-                { value: "keep", label: "保持" },
-                { value: "lower", label: "小写" },
-                { value: "upper", label: "大写" },
-                { value: "title", label: "首字母大写" },
+                { value: "keep", label: t("保持") },
+                { value: "lower", label: t("小写") },
+                { value: "upper", label: t("大写") },
+                { value: "title", label: t("首字母大写") },
               ]}
             />
           </RuleGroup>
-          <RuleGroup title="扩展名" desc="统一大小写或改成指定后缀" on={on.ext} onToggle={toggleGroup("ext")}>
+          <RuleGroup title={t("扩展名")} desc={t("统一大小写或改成指定后缀")} on={on.ext} onToggle={toggleGroup("ext")}>
             <div className="flex items-center gap-2">
               <Segmented
                 size="sm"
                 value={rules.extMode}
                 onChange={(v) => set("extMode", v)}
                 options={[
-                  { value: "keep", label: "保持" },
-                  { value: "lower", label: "小写" },
-                  { value: "upper", label: "大写" },
-                  { value: "custom", label: "自定义" },
+                  { value: "keep", label: t("保持") },
+                  { value: "lower", label: t("小写") },
+                  { value: "upper", label: t("大写") },
+                  { value: "custom", label: t("自定义") },
                 ]}
               />
               {rules.extMode === "custom" && <Input value={rules.customExt} onChange={(e) => set("customExt", e.target.value)} placeholder="jpg" className="w-20 font-mono" />}
@@ -265,13 +418,13 @@ export default function RenamePage({
           </RuleGroup>
         </div>
         <div className="shrink-0 space-y-2 border-t border-hairline p-4">
-          <Button variant="primary" className="w-full" disabled={busy || !changed || errors.length > 0} onClick={execute} title={errors.length ? "存在冲突，请先修正标红项" : ""}>
-            <span className="tnum">应用重命名（{changed} 项）</span>
+          <Button variant="primary" className="w-full" disabled={busy || !changed || errors.length > 0} onClick={execute} title={errors.length ? t("存在冲突，请先修正标红项") : ""}>
+            <span className="tnum">{t("应用重命名（{0} 项）", changed)}</span>
           </Button>
-          <Button className="w-full" onClick={undo} disabled={!last} title={last ? `撤销：${last.label}` : "没有可撤销的操作"}>
-            <Undo2 size={14} strokeWidth={1.75} /> 撤销上次
+          <Button className="w-full" onClick={undo} disabled={!last} title={last ? t("撤销：{0}", last.label) : t("没有可撤销的操作")}>
+            <Undo2 size={14} strokeWidth={1.75} /> {t("撤销上次")}
           </Button>
-          <div className="truncate text-center text-[11.5px] text-ink-3">{last ? `上次：${last.label}` : "所有改名都可一键撤销"}</div>
+          <div className="truncate text-center text-[11.5px] text-ink-3">{last ? t("上次：{0}", last.label) : t("所有改名都可一键撤销")}</div>
         </div>
       </aside>
 
@@ -279,48 +432,48 @@ export default function RenamePage({
       <section className="flex min-w-0 flex-1 flex-col bg-surface">
         <div className="flex h-12 shrink-0 items-center gap-1 border-b border-hairline pr-3 pl-5">
           <div className="tnum mr-auto flex items-baseline gap-2 text-[12.5px] text-ink-3">
-            <span className="text-[13.5px] font-semibold text-ink">{paths.length} 个文件</span>
+            <span className="text-[13.5px] font-semibold text-ink">{t("{0} 个文件", paths.length)}</span>
             {paths.length > 0 && (
               <>
-                <span>· 选中 {targets.length}</span>
-                <span className="text-accent">· 将改名 {changed}</span>
-                {errors.length > 0 && <span className="text-danger">· 冲突 {errors.length}</span>}
+                <span>{t("· 选中 {0}", targets.length)}</span>
+                <span className="text-accent">{t("· 将改名 {0}", changed)}</span>
+                {errors.length > 0 && <span className="text-danger">{t("· 冲突 {0}", errors.length)}</span>}
               </>
             )}
           </div>
           <Button size="sm" variant="ghost" onClick={addFiles}>
-            <FilePlus2 size={14} strokeWidth={1.75} /> 添加文件
+            <FilePlus2 size={14} strokeWidth={1.75} /> {t("添加文件")}
           </Button>
           <Button size="sm" variant="ghost" onClick={addFolder}>
-            <FolderPlus size={14} strokeWidth={1.75} /> 添加文件夹
+            <FolderPlus size={14} strokeWidth={1.75} /> {t("添加文件夹")}
           </Button>
           <Button
             size="sm"
             variant="ghost"
             disabled={!paths.length}
             onClick={() => setPaths((xs) => [...xs].sort((a, b) => naturalCompare(baseName(a), baseName(b))))}
-            title="按文件名自然排序（影响编号顺序）"
+            title={t("按文件名自然排序（影响编号顺序）")}
           >
-            <ArrowDownAZ size={14} strokeWidth={1.75} /> 排序
+            <ArrowDownAZ size={14} strokeWidth={1.75} /> {t("排序")}
           </Button>
           <Button size="sm" variant="ghost" disabled={!paths.length} onClick={() => (setPaths([]), setUnchecked(new Set()))}>
-            清空
+            {t("清空")}
           </Button>
         </div>
         {errors.length > 0 && (
           <div className="flex items-center gap-2 border-b border-hairline bg-danger-soft px-5 py-2 text-[12.5px] text-danger">
-            <AlertCircle size={14} strokeWidth={1.9} /> {errors.length} 个冲突，已禁止执行：{errors[0].oldName} → {errors[0].newName}（{errors[0].error}）
+            <AlertCircle size={14} strokeWidth={1.9} /> {t("{0} 个冲突，已禁止执行：{1} → {2}（{3}）", errors.length, errors[0].oldName, errors[0].newName, errors[0].error)}
           </div>
         )}
         <div className="min-h-0 flex-1 overflow-auto">
           {paths.length === 0 ? (
-            <EmptyState icon={<Wand2 size={22} strokeWidth={1.6} />} title="添加要重命名的文件" desc="在「筛选预览」里勾选后点「送去重命名」，或直接拖入文件。左边调规则，右边实时看效果。">
+            <EmptyState icon={<Wand2 size={22} strokeWidth={1.6} />} title={t("添加要重命名的文件")} desc={t("在「筛选预览」里勾选后点「送去重命名」，或直接拖入文件。左边调规则，右边实时看效果。")}>
               <div className="flex gap-2">
                 <Button variant="primary" onClick={addFiles}>
-                  <FilePlus2 size={14} strokeWidth={1.75} /> 添加文件
+                  <FilePlus2 size={14} strokeWidth={1.75} /> {t("添加文件")}
                 </Button>
                 <Button onClick={addFolder}>
-                  <FolderPlus size={14} strokeWidth={1.75} /> 添加文件夹
+                  <FolderPlus size={14} strokeWidth={1.75} /> {t("添加文件夹")}
                 </Button>
               </div>
             </EmptyState>
@@ -332,10 +485,10 @@ export default function RenamePage({
                     <Checkbox checked={allChecked} indeterminate={!allChecked && targets.length > 0} onChange={(v) => setUnchecked(v ? new Set() : new Set(paths))} />
                   </th>
                   <th className="w-10 font-medium">#</th>
-                  <th className="font-medium">原文件名</th>
+                  <th className="font-medium">{t("原文件名")}</th>
                   <th className="w-8" />
-                  <th className="font-medium">新文件名</th>
-                  <th className="w-[92px] font-medium">状态</th>
+                  <th className="font-medium">{t("新文件名")}</th>
+                  <th className="w-[92px] font-medium">{t("状态")}</th>
                   <th className="w-10" />
                 </tr>
               </thead>
@@ -370,24 +523,24 @@ export default function RenamePage({
                       <td className="pr-2">{it ? <DiffName a={oldName} b={it.newName} side="new" error={!!err} /> : <span className="text-ink-3">—</span>}</td>
                       <td>
                         {!included ? (
-                          <span className="text-[12px] text-ink-3">已排除</span>
+                          <span className="text-[12px] text-ink-3">{t("已排除")}</span>
                         ) : err ? (
                           <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-danger-soft py-0.5 pr-2 pl-1.5 text-[11.5px] font-medium text-danger" title={err}>
                             <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-danger" />
-                            <span className="truncate">{/重名|同名/.test(err) ? "重名冲突" : err}</span>
+                            <span className="truncate">{/重名|同名|conflict/i.test(err) ? t("重名冲突") : err}</span>
                           </span>
                         ) : it?.changed ? (
-                          <span className="inline-flex items-center rounded-full bg-accent-soft px-2 py-0.5 text-[11.5px] font-medium text-accent">将改名</span>
+                          <span className="inline-flex items-center rounded-full bg-accent-soft px-2 py-0.5 text-[11.5px] font-medium text-accent">{t("将改名")}</span>
                         ) : (
-                          <span className="text-[12px] text-ink-3">不变</span>
+                          <span className="text-[12px] text-ink-3">{t("不变")}</span>
                         )}
                       </td>
                       <td>
                         <button
                           className="du-ease rounded-[6px] p-1 text-ink-3 opacity-0 group-hover:opacity-100 hover:bg-hover hover:text-ink"
                           onClick={() => setPaths((xs) => xs.filter((x) => x !== p))}
-                          title="从列表移除"
-                          aria-label="从列表移除"
+                          title={t("从列表移除")}
+                          aria-label={t("从列表移除")}
                         >
                           <X size={13} strokeWidth={1.75} />
                         </button>

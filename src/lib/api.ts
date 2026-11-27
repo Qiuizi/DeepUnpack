@@ -3,6 +3,7 @@ import { isDemo } from "./env";
 import { demoFileSrc, demoInvoke } from "./demo";
 import type {
   BatchResult,
+  ContextMenuStatus,
   DeleteResult,
   ExtractOptions,
   ExtractReport,
@@ -52,7 +53,13 @@ export const api = {
   moveFiles: (paths: string[], dest: string) => call<BatchResult>("move_files", { paths, dest }),
   organizeByType: (paths: string[], base: string) => call<BatchResult>("organize_by_type", { paths, base }),
   deleteFiles: (paths: string[], permanent: boolean) => call<DeleteResult>("delete_files", { paths, permanent }),
+  takeStartupPaths: () => call<string[]>("take_startup_paths"),
+  contextMenuStatus: () => call<ContextMenuStatus>("context_menu_status"),
+  setContextMenu: (enabled: boolean, label: string) => call<ContextMenuStatus>("set_context_menu", { enabled, label }),
 };
+
+/** 右键菜单 / 第二次启动时由后端推送的待入队路径事件 */
+export const OPEN_PATHS_EVENT = "deep-unpack://open-paths";
 
 /** 本地文件 → 可在 WebView 中加载的 URL。 */
 export function fileSrc(path: string): string {
@@ -61,6 +68,7 @@ export function fileSrc(path: string): string {
 }
 
 export const REPO_URL = "https://github.com/Qiuizi/DeepUnpack";
+export const WEBSITE_URL = "https://deepunpack.vercel.app";
 
 export function errText(e: unknown): string {
   if (typeof e === "string") return e;

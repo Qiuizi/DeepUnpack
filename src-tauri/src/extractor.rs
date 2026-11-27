@@ -225,6 +225,72 @@ fn remove_symlinks(root: &Path) -> usize {
     n
 }
 
+/// 人类可读的体积（用于提示文案）。
+pub fn human_bytes(n: u64) -> String {
+    const U: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut v = n as f64;
+    let mut i = 0;
+    while v >= 1024.0 && i < U.len() - 1 {
+        v /= 1024.0;
+        i += 1;
+    }
+    if i == 0 {
+        format!("{n} B")
+    } else {
+        format!("{v:.1} {}", U[i])
+    }
+}
+
+/// 找到路径本身或最近一个已存在的上级目录（输出目录在解压前往往还不存在）。
+fn existing_ancestor(p: &Path) -> Option<PathBuf> {
+    let mut cur = Some(p);
+    while let Some(c) = cur {
+        if c.exists() {
+            return Some(c.to_path_buf());
+        }
+        cur = c.parent();
+    }
+    None
+}
+
+/// 查询路径所在磁盘对当前用户可用的剩余空间；查询失败返回 `None`（不拦截）。
+#[cfg(windows)]
+pub fn free_space(p: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let dir = existing_ancestor(p)?;
+    let dir = if dir.is_file() { dir.parent()?.to_path_buf() } else { dir };
+    let wide: Vec<u16> = dir.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let mut avail: u64 = 0;
+    let mut total: u64 = 0;
+    let mut free: u64 = 0;
+    let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut avail, &mut total, &mut free) };
+    if ok == 0 {
+        None
+    } else {
+        Some(avail)
+    }
+}
+
+#[cfg(not(windows))]
+pub fn free_space(_p: &Path) -> Option<u64> {
+    None
+}
+
+/// 剩余空间小于预计需要的空间时返回带具体数字的错误提示。
+pub fn check_free_space(required: u64, available: u64, target: &Path) -> Result<(), String> {
+    if required > available {
+        Err(format!(
+            "目标磁盘空间不足：预计需要 {}，当前剩余 {}（{}）。请清理磁盘或在「高级选项」里换一个输出位置后重试",
+            human_bytes(required),
+            human_bytes(available),
+            existing_ancestor(target).unwrap_or_else(|| target.to_path_buf()).display()
+        ))
+    } else {
+        Ok(())
+    }
+}
+
 fn dir_stats(root: &Path) -> (u64, u64) {
     let mut files = 0;
     let mut bytes = 0;
@@ -370,6 +436,10 @@ impl<'a, 'b> Runner<'a, 'b> {
                     "超出累计解压体积上限（{} GB），可在「高级选项」里调大后重试",
                     self.opts.max_total_bytes / 1024 / 1024 / 1024
                 )));
+            }
+            // 目标磁盘剩余空间预检：中间包要等解压成功后才删除，所以解压期间需要完整的解出体积
+            if let Some(avail) = free_space(out) {
+                check_free_space(l.total_size, avail, out).map_err(Fail::Other)?;
             }
         }
         let name = archive.display().to_string();
@@ -684,4 +754,39 @@ pub fn retry_items(
     }
     r.deep_from(q);
     r.finish(started, Some(output_dir.to_path_buf()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn free_space_check_reports_required_and_available() {
+        let tmp = tempfile::tempdir().unwrap();
+        let err = check_free_space(30 * 1024 * 1024 * 1024, 2 * 1024 * 1024 * 1024, tmp.path()).unwrap_err();
+        assert!(err.contains("30.0 GB"), "{err}");
+        assert!(err.contains("2.0 GB"), "{err}");
+        assert!(err.contains("空间不足"), "{err}");
+        assert!(check_free_space(1024, 1024, tmp.path()).is_ok());
+        assert!(check_free_space(0, 0, tmp.path()).is_ok());
+    }
+
+    #[test]
+    fn free_space_queries_nearest_existing_dir() {
+        let tmp = tempfile::tempdir().unwrap();
+        let not_yet = tmp.path().join("a").join("b").join("c");
+        assert_eq!(existing_ancestor(&not_yet).as_deref(), Some(tmp.path()));
+        #[cfg(windows)]
+        {
+            let a = free_space(&not_yet).expect("应能查询到临时目录所在磁盘的剩余空间");
+            assert!(a > 0);
+        }
+    }
+
+    #[test]
+    fn human_bytes_formats_units() {
+        assert_eq!(human_bytes(512), "512 B");
+        assert_eq!(human_bytes(1536), "1.5 KB");
+        assert_eq!(human_bytes(200 * 1024 * 1024 * 1024), "200.0 GB");
+    }
 }

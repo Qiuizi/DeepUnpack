@@ -21,3 +21,11 @@ desktop.ini
 # env
 .env
 .env.*
+
+# bundled 7-Zip engine (fetched by scripts/fetch-7zip.ps1, never committed)
+src-tauri/resources/7zip/*.exe
+src-tauri/resources/7zip/*.dll
+src-tauri/resources/7zip/VERSION
+
+# release staging
+release-assets/

@@ -1,0 +1,96 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to (re)build, e.g. v0.1.0"
+        required: true
+      overwrite:
+        description: "Replace assets of an existing release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & publish (Windows x64)
+    runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      # 本地已经手动发布过同名 Release（带产物）时不重复覆盖，除非手动触发并勾选 overwrite
+      - name: Check existing release
+        id: check
+        shell: pwsh
+        run: |
+          $assets = gh release view $env:TAG --json assets --jq '.assets | length' 2>$null
+          if ($LASTEXITCODE -eq 0 -and [int]$assets -gt 0 -and "${{ inputs.overwrite }}" -ne "true") {
+            echo "skip=true" >> $env:GITHUB_OUTPUT
+            echo "::notice::Release $env:TAG already has $assets asset(s); skipping (use workflow_dispatch + overwrite to rebuild)."
+          } else {
+            echo "skip=false" >> $env:GITHUB_OUTPUT
+          }
+
+      - uses: pnpm/action-setup@v4
+        if: steps.check.outputs.skip != 'true'
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.skip != 'true'
+        with:
+          node-version: lts/*
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.check.outputs.skip != 'true'
+
+      - uses: Swatinem/rust-cache@v2
+        if: steps.check.outputs.skip != 'true'
+        with:
+          workspaces: src-tauri
+
+      - name: Install frontend dependencies
+        if: steps.check.outputs.skip != 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Fetch official 7-Zip (built-in engine)
+        if: steps.check.outputs.skip != 'true'
+        shell: pwsh
+        run: ./scripts/fetch-7zip.ps1
+
+      - name: Test
+        if: steps.check.outputs.skip != 'true'
+        working-directory: src-tauri
+        run: cargo test --locked
+
+      - name: Build installer (NSIS)
+        if: steps.check.outputs.skip != 'true'
+        run: pnpm tauri build
+
+      - name: Package portable zip + SHA256SUMS
+        if: steps.check.outputs.skip != 'true'
+        shell: pwsh
+        run: ./scripts/package-release.ps1 -OutDir release-assets
+
+      - name: Publish GitHub Release
+        if: steps.check.outputs.skip != 'true'
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem release-assets -File | ForEach-Object FullName
+          gh release view $env:TAG *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG @files --clobber
+          } else {
+            gh release create $env:TAG @files --title "DeepUnpack $env:TAG" --notes-file CHANGELOG.md --verify-tag
+          }
