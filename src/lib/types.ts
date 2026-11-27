@@ -1,0 +1,204 @@
+export type JobStatus = "queued" | "running" | "success" | "partial" | "needPassword" | "failed" | "cancelled";
+
+export interface ExtractOptions {
+  maxDepth: number;
+  maxTotalBytes: number;
+  cleanupIntermediate: boolean;
+  flattenSingleDir: boolean;
+  removeJunk: boolean;
+  rememberPasswords: boolean;
+  outputRoot: string | null;
+}
+
+export const DEFAULT_OPTIONS: ExtractOptions = {
+  maxDepth: 10,
+  maxTotalBytes: 20 * 1024 ** 3,
+  cleanupIntermediate: true,
+  flattenSingleDir: true,
+  removeJunk: true,
+  rememberPasswords: true,
+  outputRoot: null,
+};
+
+export interface FailedItem {
+  path: string;
+  reason: string;
+  needPassword: boolean;
+  depth: number;
+}
+
+export interface ExtractReport {
+  source: string;
+  outputDir: string | null;
+  status: Exclude<JobStatus, "queued" | "running">;
+  layers: number;
+  archivesExtracted: number;
+  filesCount: number;
+  totalBytes: number;
+  usedPasswords: string[];
+  failed: FailedItem[];
+  message: string;
+  elapsedMs: number;
+}
+
+export interface ExtractEvent {
+  jobId: string;
+  kind: "log" | "progress";
+  level: "info" | "warn" | "error" | "success";
+  message: string;
+  depth: number;
+  current: string | null;
+  percent: number | null;
+}
+
+export interface LogLine {
+  t: number;
+  level: ExtractEvent["level"];
+  depth: number;
+  message: string;
+}
+
+export interface Job {
+  id: string;
+  source: string;
+  name: string;
+  size: number;
+  volumes: number;
+  status: JobStatus;
+  percent: number;
+  depth: number;
+  current: string | null;
+  logs: LogLine[];
+  report?: ExtractReport;
+  extraPasswords: string[];
+}
+
+export interface InputItem {
+  path: string;
+  name: string;
+  size: number;
+  kind: string;
+  volumes: number;
+}
+
+export type FileKind = "image" | "video" | "audio" | "document" | "archive" | "other";
+
+export interface FileEntry {
+  path: string;
+  name: string;
+  ext: string;
+  size: number;
+  modified: number;
+  kind: FileKind;
+  relDir: string;
+  isText: boolean;
+}
+
+export interface ScanResult {
+  root: string;
+  files: FileEntry[];
+  truncated: boolean;
+}
+
+export interface TextPreview {
+  content: string;
+  truncated: boolean;
+  encoding: string;
+  size: number;
+}
+
+export interface PasswordEntry {
+  password: string;
+  note: string;
+  uses: number;
+  lastUsed: number;
+}
+
+export interface Numbering {
+  enabled: boolean;
+  start: number;
+  step: number;
+  pad: number;
+  position: "prefix" | "suffix" | "replace";
+  separator: string;
+}
+
+export interface RenameRules {
+  find: string;
+  replace: string;
+  useRegex: boolean;
+  caseSensitive: boolean;
+  prefix: string;
+  suffix: string;
+  numbering: Numbering;
+  caseMode: "keep" | "lower" | "upper" | "title";
+  extMode: "keep" | "lower" | "upper" | "custom";
+  customExt: string;
+}
+
+export const DEFAULT_RULES: RenameRules = {
+  find: "",
+  replace: "",
+  useRegex: false,
+  caseSensitive: false,
+  prefix: "",
+  suffix: "",
+  numbering: { enabled: false, start: 1, step: 1, pad: 3, position: "prefix", separator: "_" },
+  caseMode: "keep",
+  extMode: "keep",
+  customExt: "",
+};
+
+export interface PreviewItem {
+  path: string;
+  oldName: string;
+  newName: string;
+  changed: boolean;
+  error: string | null;
+}
+
+export interface MoveOp {
+  from: string;
+  to: string;
+}
+
+export interface RenameResult {
+  renamed: number;
+  ops: MoveOp[];
+}
+
+export interface JournalEntry {
+  id: number;
+  kind: string;
+  label: string;
+  ops: MoveOp[];
+}
+
+export interface UndoResult {
+  restored: number;
+  failed: string[];
+  label: string;
+}
+
+export interface BatchResult {
+  ok: MoveOp[];
+  failed: { path: string; reason: string }[];
+}
+
+export interface DeleteResult {
+  deleted: string[];
+  failed: { path: string; reason: string }[];
+  toTrash: boolean;
+}
+
+export interface Tools {
+  sevenZip: string | null;
+  sevenZipVersion: string | null;
+  ffmpeg: string | null;
+}
+
+export interface Settings {
+  sevenZipPath: string;
+  ffmpegPath: string;
+  options: ExtractOptions | null;
+}

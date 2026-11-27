@@ -1,0 +1,375 @@
+//! DeepUnpack · 解到底 —— Tauri 后端入口与命令。
+
+pub mod batch;
+pub mod detect;
+pub mod extractor;
+pub mod files;
+pub mod journal;
+pub mod passwords;
+pub mod renamer;
+pub mod sevenzip;
+
+use extractor::{ExtractCtx, ExtractEvent, ExtractOptions, ExtractReport, FailedItem};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use tauri::{AppHandle, Emitter, Manager};
+
+static CANCEL: AtomicBool = AtomicBool::new(false);
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    pub seven_zip_path: String,
+    pub ffmpeg_path: String,
+    pub options: Option<ExtractOptions>,
+}
+
+fn data_dir(app: &AppHandle) -> PathBuf {
+    app.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir().join("DeepUnpack"))
+}
+fn settings_path(app: &AppHandle) -> PathBuf {
+    data_dir(app).join("settings.json")
+}
+fn book_path(app: &AppHandle) -> PathBuf {
+    data_dir(app).join("passwords.json")
+}
+fn journal_path(app: &AppHandle) -> PathBuf {
+    data_dir(app).join("undo-journal.json")
+}
+
+fn load_settings(app: &AppHandle) -> Settings {
+    std::fs::read_to_string(settings_path(app))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_settings(app: AppHandle) -> Settings {
+    load_settings(&app)
+}
+
+#[tauri::command]
+fn save_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
+    let p = settings_path(&app);
+    if let Some(d) = p.parent() {
+        std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(p, serde_json::to_string_pretty(&settings).unwrap()).map_err(|e| e.to_string())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Tools {
+    seven_zip: Option<String>,
+    seven_zip_version: Option<String>,
+    ffmpeg: Option<String>,
+}
+
+#[tauri::command]
+async fn detect_tools(app: AppHandle) -> Result<Tools, String> {
+    let s = load_settings(&app);
+    blocking(move || {
+        let sz = sevenzip::detect(Some(&s.seven_zip_path));
+        Tools {
+            seven_zip_version: sz.as_ref().and_then(|p| sevenzip::version(p)),
+            seven_zip: sz.map(|p| p.display().to_string()),
+            ffmpeg: sevenzip::detect_ffmpeg(Some(&s.ffmpeg_path)).map(|p| p.display().to_string()),
+        }
+    })
+    .await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InputItem {
+    path: String,
+    name: String,
+    size: u64,
+    kind: String,
+    volumes: usize,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExpandResult {
+    items: Vec<InputItem>,
+    skipped: Vec<String>,
+}
+
+/// 把拖入/选择的文件与文件夹展开成压缩包队列：文件夹会递归扫描，分卷只保留首卷。
+#[tauri::command]
+async fn expand_inputs(paths: Vec<String>) -> Result<ExpandResult, String> {
+    blocking(move || {
+        let mut all = Vec::new();
+        let mut skipped = Vec::new();
+        for p in paths {
+            let pb = PathBuf::from(&p);
+            if pb.is_dir() {
+                all.extend(detect::scan_archives(&pb, true));
+            } else if pb.is_file() {
+                if detect::is_secondary_volume(&pb) {
+                    // 拖入了后续卷：尝试找到首卷
+                    let first = detect::volume_siblings(&pb)
+                        .into_iter()
+                        .find(|s| !detect::is_secondary_volume(s) && s.is_file());
+                    match first {
+                        Some(f) => all.push(f),
+                        None => skipped.push(p),
+                    }
+                } else if detect::detect_archive(&pb).is_some() {
+                    all.push(pb);
+                } else {
+                    skipped.push(p);
+                }
+            }
+        }
+        let items = detect::group_entry_points(&all)
+            .into_iter()
+            .map(|p| {
+                let vols = detect::volume_siblings(&p);
+                let size = vols.iter().filter_map(|v| std::fs::metadata(v).ok()).map(|m| m.len()).sum();
+                InputItem {
+                    name: p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+                    kind: detect::detect_archive(&p).map(|k| format!("{k:?}").to_lowercase()).unwrap_or_else(|| "archive".into()),
+                    path: p.display().to_string(),
+                    size,
+                    volumes: vols.len(),
+                }
+            })
+            .collect();
+        ExpandResult { items, skipped }
+    })
+    .await
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JobEvent {
+    job_id: String,
+    #[serde(flatten)]
+    event: ExtractEvent,
+}
+
+fn make_ctx_parts(app: &AppHandle, passwords: Vec<String>) -> Result<(PathBuf, Vec<String>, Vec<String>), String> {
+    let s = load_settings(app);
+    let exe = sevenzip::detect(Some(&s.seven_zip_path))
+        .ok_or_else(|| "未找到 7-Zip / NanaZip，请安装 7-Zip 或在设置里指定 7z.exe 路径".to_string())?;
+    let book = passwords::PasswordBook::load(&book_path(app)).ordered();
+    let session: Vec<String> = passwords.into_iter().flat_map(|p| passwords::split_candidates(&p)).collect();
+    Ok((exe, session, book))
+}
+
+fn remember(app: &AppHandle, report: &ExtractReport, opts: &ExtractOptions) {
+    if report.used_passwords.is_empty() {
+        return;
+    }
+    let path = book_path(app);
+    let mut book = passwords::PasswordBook::load(&path);
+    if opts.remember_passwords {
+        book.add(report.used_passwords.clone());
+    }
+    for p in &report.used_passwords {
+        book.bump(p);
+    }
+    let _ = book.save(&path);
+}
+
+#[tauri::command]
+async fn extract_job(
+    app: AppHandle,
+    job_id: String,
+    source: String,
+    options: ExtractOptions,
+    passwords: Vec<String>,
+) -> Result<ExtractReport, String> {
+    let (exe, session, book) = make_ctx_parts(&app, passwords)?;
+    CANCEL.store(false, Ordering::SeqCst);
+    let app2 = app.clone();
+    let opts = options.clone();
+    let report = blocking(move || {
+        let ctx = ExtractCtx { seven_zip: exe, session_passwords: session, book_passwords: book, cancel: &CANCEL };
+        let mut emit = |e: ExtractEvent| {
+            let _ = app2.emit("extract://event", JobEvent { job_id: job_id.clone(), event: e });
+        };
+        extractor::extract_deep(Path::new(&source), &opts, &ctx, &mut emit)
+    })
+    .await?;
+    remember(&app, &report, &options);
+    Ok(report)
+}
+
+#[tauri::command]
+async fn retry_job(
+    app: AppHandle,
+    job_id: String,
+    source: String,
+    output_dir: String,
+    items: Vec<FailedItem>,
+    options: ExtractOptions,
+    passwords: Vec<String>,
+) -> Result<ExtractReport, String> {
+    let (exe, session, book) = make_ctx_parts(&app, passwords)?;
+    CANCEL.store(false, Ordering::SeqCst);
+    let app2 = app.clone();
+    let opts = options.clone();
+    let report = blocking(move || {
+        let ctx = ExtractCtx { seven_zip: exe, session_passwords: session, book_passwords: book, cancel: &CANCEL };
+        let mut emit = |e: ExtractEvent| {
+            let _ = app2.emit("extract://event", JobEvent { job_id: job_id.clone(), event: e });
+        };
+        extractor::retry_items(Path::new(&source), Path::new(&output_dir), &items, &opts, &ctx, &mut emit)
+    })
+    .await?;
+    remember(&app, &report, &options);
+    Ok(report)
+}
+
+#[tauri::command]
+fn cancel_extract() {
+    CANCEL.store(true, Ordering::SeqCst);
+}
+
+// ---------- 密码本 ----------
+
+#[tauri::command]
+fn list_passwords(app: AppHandle) -> Vec<passwords::PasswordEntry> {
+    let mut b = passwords::PasswordBook::load(&book_path(&app));
+    b.entries.sort_by(|a, b| b.uses.cmp(&a.uses).then(b.last_used.cmp(&a.last_used)));
+    b.entries
+}
+
+#[tauri::command]
+fn add_passwords(app: AppHandle, text: String) -> Result<usize, String> {
+    let path = book_path(&app);
+    let mut b = passwords::PasswordBook::load(&path);
+    let n = b.add(passwords::split_candidates(&text));
+    b.save(&path)?;
+    Ok(n)
+}
+
+#[tauri::command]
+fn remove_password(app: AppHandle, password: String) -> Result<(), String> {
+    let path = book_path(&app);
+    let mut b = passwords::PasswordBook::load(&path);
+    b.remove(&password);
+    b.save(&path)
+}
+
+// ---------- 文件浏览与预览 ----------
+
+#[tauri::command]
+async fn scan_dir(path: String, recursive: bool) -> Result<files::ScanResult, String> {
+    blocking(move || files::scan_dir(Path::new(&path), recursive, 50_000)).await?
+}
+
+#[tauri::command]
+async fn read_text_preview(path: String) -> Result<files::TextPreview, String> {
+    blocking(move || files::read_text(Path::new(&path), 200 * 1024)).await?
+}
+
+#[tauri::command]
+async fn video_thumbnail(app: AppHandle, path: String) -> Result<Option<String>, String> {
+    let s = load_settings(&app);
+    blocking(move || {
+        let ff = sevenzip::detect_ffmpeg(Some(&s.ffmpeg_path))?;
+        files::video_thumbnail(&ff, Path::new(&path)).map(|p| p.display().to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+fn reveal_path(path: String) -> Result<(), String> {
+    files::reveal(Path::new(&path))
+}
+
+#[tauri::command]
+fn open_path(path: String) -> Result<(), String> {
+    files::open_default(Path::new(&path))
+}
+
+// ---------- 重命名 ----------
+
+#[tauri::command]
+async fn preview_rename(paths: Vec<String>, rules: renamer::RenameRules) -> Result<Vec<renamer::PreviewItem>, String> {
+    blocking(move || renamer::preview(&paths, &rules)).await
+}
+
+#[tauri::command]
+async fn execute_rename(app: AppHandle, paths: Vec<String>, rules: renamer::RenameRules) -> Result<renamer::RenameResult, String> {
+    let j = journal_path(&app);
+    blocking(move || renamer::execute(&paths, &rules, &j)).await?
+}
+
+#[tauri::command]
+fn rename_one(app: AppHandle, path: String, new_name: String) -> Result<renamer::RenameResult, String> {
+    renamer::rename_one(&path, &new_name, &journal_path(&app))
+}
+
+#[tauri::command]
+fn last_undo(app: AppHandle) -> Option<journal::JournalEntry> {
+    journal::last(&journal_path(&app))
+}
+
+#[tauri::command]
+async fn undo_last(app: AppHandle) -> Result<journal::UndoResult, String> {
+    let j = journal_path(&app);
+    blocking(move || journal::undo_last(&j)).await?
+}
+
+// ---------- 批量整理 ----------
+
+#[tauri::command]
+async fn move_files(app: AppHandle, paths: Vec<String>, dest: String) -> Result<batch::BatchResult, String> {
+    let j = journal_path(&app);
+    blocking(move || batch::move_files(&paths, Path::new(&dest), &j)).await
+}
+
+#[tauri::command]
+async fn organize_by_type(app: AppHandle, paths: Vec<String>, base: String) -> Result<batch::BatchResult, String> {
+    let j = journal_path(&app);
+    blocking(move || batch::organize_by_type(&paths, Path::new(&base), &j)).await
+}
+
+#[tauri::command]
+async fn delete_files(paths: Vec<String>, permanent: bool) -> Result<batch::DeleteResult, String> {
+    blocking(move || batch::delete_files(&paths, permanent)).await
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![
+            get_settings,
+            save_settings,
+            detect_tools,
+            expand_inputs,
+            extract_job,
+            retry_job,
+            cancel_extract,
+            list_passwords,
+            add_passwords,
+            remove_password,
+            scan_dir,
+            read_text_preview,
+            video_thumbnail,
+            reveal_path,
+            open_path,
+            preview_rename,
+            execute_rename,
+            rename_one,
+            last_undo,
+            undo_last,
+            move_files,
+            organize_by_type,
+            delete_files,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running DeepUnpack");
+}
