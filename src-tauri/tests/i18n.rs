@@ -95,6 +95,7 @@ fn real_messages(tmp: &Path) -> Vec<String> {
             "已移除 2 个符号链接（防止路径逃逸）",
             "检测到自引用/重复的压缩包，已跳过：loop.zip",
             "重试：inner\\layer2.zip",
+            "继续：D:\\Downloads\\pack",
             "inner\\layer2.zip：需要密码：所有候选密码均不正确",
             "a\\b.zip：超过最大递归深度 10 层，已停止",
             "所选条目在压缩包中不存在",

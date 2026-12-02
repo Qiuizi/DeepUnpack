@@ -13,7 +13,7 @@ Drop in nested archives. Unpack all the way down — then filter, preview and ba
 [![CI](https://img.shields.io/github/actions/workflow/status/Qiuizi/DeepUnpack/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/Qiuizi/DeepUnpack/actions/workflows/ci.yml)
 [![License MIT](https://img.shields.io/badge/license-MIT-34c759?style=flat-square)](LICENSE)
 
-[**Website · deepunpack.vercel.app**](https://deepunpack.vercel.app) · [Download latest](https://github.com/Qiuizi/DeepUnpack/releases/latest) · [What's new in v0.2](#whats-new-in-v02) · [vs 7-Zip / NanaZip / PeaZip](#how-it-compares-to-7-zip--nanazip--peazip) · [FAQ](#faq)
+[**Website · deepunpack.vercel.app**](https://deepunpack.vercel.app) · [Download latest](https://github.com/Qiuizi/DeepUnpack/releases/latest) · [What's new in v0.3](#whats-new-in-v03) · [vs 7-Zip / NanaZip / PeaZip](#how-it-compares-to-7-zip--nanazip--peazip) · [FAQ](#faq)
 
 <br />
 
@@ -27,6 +27,16 @@ Drop in nested archives. Unpack all the way down — then filter, preview and ba
 
 Files from the internet are often *archives inside archives*: a 7z wrapping a zip renamed to `.jpg`, wrapping an encrypted rar — each layer with a different password.
 **DeepUnpack turns that into drag, drop, done** — or just right-click → *Deep unpack with DeepUnpack* in Explorer. A built-in 7-Zip engine means nothing else to install, everything runs locally and offline, and every step works in batches.
+
+## What's new in v0.3
+
+| | |
+| :-- | :-- |
+| **Whole folders, unpacked all the way down** | Drop a folder, click *Choose folder*, right-click a folder **or the empty space inside one**, or pass a folder on the command line: DeepUnpack scans it in the background (subfolders optional), finds every archive by magic bytes + extension (disguised ones too), groups split volumes into one item and never queues the same archive twice. Large folders show progress and can be cancelled; symlink loops and folders without permission are skipped. You get "Found N archives in folder X" — and if there are none, one click opens the folder in Browse. |
+| **Rename whole folders** | Batch rename accepts folders: add every file inside (optionally including subfolders) and optionally rename the folder itself (dots in folder names are not treated as extensions). Undo restores everything in one step. |
+| **Multi-select right-click without losing items** | Right-clicking many files / folders while DeepUnpack is closed now queues all of them in one window. Context menus enabled in an older version gain the new folder-background entry automatically. |
+| **Taskbar progress · done notification** | The taskbar icon shows batch progress and flashes when a batch finishes in the background; optional *Open output folder when done*; *Copy failure list* (path + reason) in one click. |
+| **Resume after cancel** | Stopping no longer leaves half-extracted folders behind; *Retry* on a partially extracted job continues from the remaining inner archives instead of starting over into a `(2)` copy. |
 
 ## What's new in v0.2
 
@@ -44,6 +54,7 @@ DeepUnpack is **not** a general-purpose archiver replacement — it focuses on *
 
 | | **DeepUnpack** | 7-Zip | NanaZip | PeaZip |
 | :-- | :-: | :-: | :-: | :-: |
+| Scan whole folders (disguised archives, split volumes, de-dup) | ✅ drop / right-click a folder | ⚠️ multi-select archives by hand | ⚠️ multi-select archives by hand | ⚠️ batch by extension, no disguise detection |
 | Recursively unpack nested archives in one go | ✅ automatic | ❌ layer by layer | ❌ layer by layer | ⚠️ batch-extracts archives already in a folder, not newly extracted ones |
 | Detect disguised extensions (`.jpg` / `.pdf` shells) | ✅ magic bytes, auto-queued | ⚠️ manual "Open archive" | ⚠️ same as 7-Zip | ⚠️ manual open |
 | Try multiple candidate passwords automatically | ✅ candidates / clipboard / file name / `password.txt` / book | ❌ type it in | ❌ type it in | ⚠️ encrypted password manager, pick manually |
@@ -65,7 +76,7 @@ DeepUnpack is **not** a general-purpose archiver replacement — it focuses on *
 | :-- | :-- | :-- |
 | **Unpack all the way**<br /><sub>Layer after layer until only regular files remain</sub> | **Sees through disguises**<br /><sub>Magic-byte detection beats fake `.jpg` / `.pdf` extensions; split volumes grouped</sub> | **Tries passwords for you**<br /><sub>Candidates · clipboard · file-name hints · `password.txt` inside · password book</sub> |
 | **Quick Look preview**<br /><sub>Images, video, audio, text — just press Space</sub> | **Batch organize**<br /><sub>Move, sort by type, Recycle Bin — all undoable</sub> | **Visual batch rename**<br /><sub>Stackable rules, char-level diff, presets, one-click undo</sub> |
-| **Built-in 7-Zip, zero deps**<br /><sub>Installer & portable ship official 7-Zip 26.06</sub> | **Right-click integration**<br /><sub>Files & folders, multi-select is queued together</sub> | **Safe by design**<br /><sub>DPAPI-encrypted passwords · free-space check · 中文 / English</sub> |
+| **Built-in 7-Zip, zero deps**<br /><sub>Installer & portable ship official 7-Zip 26.06</sub> | **Right-click integration**<br /><sub>Files, folders & folder background; multi-select is queued together</sub> | **Safe by design**<br /><sub>DPAPI-encrypted passwords · free-space check · 中文 / English</sub> |
 
 ### Deep unpack
 
@@ -74,11 +85,11 @@ DeepUnpack is **not** a general-purpose archiver replacement — it focuses on *
   <img src="docs/images/en/hero-light.png" width="920" alt="DeepUnpack main window" />
 </picture>
 
-- Drop archives or whole folders (every archive inside is found). Missing a password? Add it inline and retry — the queue keeps going.
+- Drop archives or whole folders: folders are scanned in the background (progress, cancel, subfolders optional), every archive inside is found (disguised ones too), split volumes are grouped, duplicates skipped, and each queue item shows its source folder. Missing a password? Add it inline and retry — the queue keeps going.
 - Detects disguised extensions, split volumes (`.7z.001` / `.part1.rar` / `.z01`…) and nested encryption; the password that opened one layer is tried first on the next.
 - Cleans intermediate archives, flattens single-folder wrappers, removes `__MACOSX` junk. Depth and size caps (default **200 GB**) stop zip bombs, and **your original archives are never touched**.
 - Checks free disk space before every layer and stops early with "needs X, Y free" instead of filling your drive halfway.
-- Explorer context menu *Deep unpack with DeepUnpack*: current-user registry only, no admin, one toggle in Settings. If DeepUnpack is already open, the window is focused and the paths are queued.
+- Explorer context menu *Deep unpack with DeepUnpack* on files, folders and folder backgrounds: current-user registry only, no admin, one toggle in Settings. If DeepUnpack is already open, the window is focused and the paths are queued — multi-select included, nothing gets lost.
 
 ### Browse, preview & organize
 
@@ -109,8 +120,8 @@ Get it from [GitHub Releases](https://github.com/Qiuizi/DeepUnpack/releases/late
 
 | File | What it is |
 | :-- | :-- |
-| `DeepUnpack_0.2.0_x64-setup.exe` | Installer (recommended), built-in 7-Zip engine, in-app updates |
-| `DeepUnpack_0.2.0_x64_portable.zip` | Portable: `deep-unpack.exe` + `resources/7zip/`, unzip and run |
+| `DeepUnpack_0.3.0_x64-setup.exe` | Installer (recommended), built-in 7-Zip engine, in-app updates |
+| `DeepUnpack_0.3.0_x64_portable.zip` | Portable: `deep-unpack.exe` + `resources/7zip/`, unzip and run |
 | `SHA256SUMS.txt` | Checksums — `Get-FileHash .\file -Algorithm SHA256` |
 
 - Windows 10 / 11 x64 (WebView2 is preinstalled). **No separate 7-Zip needed**; point Settings to your own 7-Zip / NanaZip if you prefer.
@@ -124,7 +135,7 @@ Get it from [GitHub Releases](https://github.com/Qiuizi/DeepUnpack/releases/late
 scoop install https://raw.githubusercontent.com/Qiuizi/DeepUnpack/main/packaging/scoop/deepunpack.json
 
 # WinGet (manifests in packaging/winget, not submitted to winget-pkgs yet; run `winget settings --enable LocalManifestFiles` first)
-winget install --manifest .\packaging\winget\manifests\q\Qiuizi\DeepUnpack\0.2.0
+winget install --manifest .\packaging\winget\manifests\q\Qiuizi\DeepUnpack\0.3.0
 ```
 
 > Privacy: everything runs locally and offline. The password book is encrypted with **Windows DPAPI** in `%APPDATA%\com.qiuizi.deepunpack\` (old plaintext books are migrated automatically). Deletions go to the Recycle Bin by default. See [SECURITY.md](SECURITY.md).
@@ -138,7 +149,7 @@ DeepUnpack is an independent open-source project without a paid code-signing cer
 To be sure, verify the download against `SHA256SUMS.txt` from the release:
 
 ```powershell
-Get-FileHash .\DeepUnpack_0.2.0_x64-setup.exe -Algorithm SHA256
+Get-FileHash .\DeepUnpack_0.3.0_x64-setup.exe -Algorithm SHA256
 ```
 
 Every installer is built from this source by the public [GitHub Actions workflow](.github/workflows/release.yml) or the scripts in this repo, so you can reproduce it.
@@ -200,7 +211,8 @@ DeepUnpack/
    ├─ src/
    │  ├─ sevenzip.rs           # 7z discovery (custom → bundled → system), t / l / x, progress
    │  ├─ shell_ext.rs          # Explorer context menu (HKCU registry)
-   │  ├─ detect.rs             # magic bytes, split volumes
+   │  ├─ detect.rs             # magic bytes, split volumes, cancellable folder scan
+   │  ├─ inputs.rs             # expands dropped / right-clicked / CLI files and folders, de-dup, source folder
    │  ├─ extractor.rs          # recursive engine, safety caps, free-space check, cleanup, retry
    │  ├─ browse.rs             # peek inside (7z l -slt) and extract selected entries
    │  ├─ clipboard.rs          # clipboard password candidates (Win32, read only while extracting)
@@ -208,7 +220,7 @@ DeepUnpack/
    │  ├─ passwords.rs          # DPAPI password book (+ plaintext migration), sidecar files, name hints
    │  ├─ files.rs · renamer.rs · batch.rs · journal.rs
    ├─ resources/7zip/          # bundled 7-Zip (fetched at build time)
-   └─ tests/e2e.rs             # end-to-end tests building real nested encrypted archives
+   └─ tests/                   # e2e.rs (real nested encrypted archives) · folders.rs (folder scan & rename) · i18n.rs
 ```
 
 - No wheel reinvented: the official **7-Zip** CLI does the extraction; Rust handles orchestration, detection and safety. Password probes always pass `-p`, so 7z never blocks on a prompt.

@@ -30,6 +30,10 @@ pub struct ExtractOptions {
     pub use_clipboard: bool,
     /// ZIP 文件名代码页：auto（默认）/ utf8 / gbk / shift_jis / big5 / cp866
     pub code_page: String,
+    /// 拖入 / 选择文件夹时是否扫描子文件夹（默认开启）
+    pub scan_subfolders: bool,
+    /// 全部完成后自动打开输出文件夹（默认关闭，由前端执行）
+    pub open_output_when_done: bool,
 }
 
 impl Default for ExtractOptions {
@@ -45,6 +49,8 @@ impl Default for ExtractOptions {
             output_root: None,
             use_clipboard: true,
             code_page: "auto".into(),
+            scan_subfolders: true,
+            open_output_when_done: false,
         }
     }
 }
@@ -500,7 +506,11 @@ impl<'a, 'b> Runner<'a, 'b> {
     }
 
     fn handle_fail(&mut self, f: Fail, archive: &Path, out: &Path, depth: u32) {
-        if out.exists() && dir_is_empty(out) {
+        // `out` 是本次刚用 unique_dir 新建的目录：失败 / 取消时连同解了一半的内容一起移除，
+        // 否则会留下残缺目录，重试时还会再生成一个「name (2)」。
+        if out.exists() && (out == self.root.as_path() || is_inside(out, &self.root)) {
+            let _ = std::fs::remove_dir_all(out);
+        } else if out.exists() && dir_is_empty(out) {
             let _ = std::fs::remove_dir(out);
         }
         let (reason, need_pw) = match f {
@@ -752,6 +762,11 @@ pub fn retry_items(
         cancelled: false,
     };
     let mut q = VecDeque::new();
+    if items.is_empty() {
+        // 中途取消后继续：输出目录里剩下的（未解开的）中间层压缩包接着往下解
+        r.log("info", 1, format!("继续：{}", output_dir.display()), None);
+        q.push_back((output_dir.to_path_buf(), 1));
+    }
     for it in items {
         let a = PathBuf::from(&it.path);
         if !a.is_file() {

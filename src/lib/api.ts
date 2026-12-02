@@ -7,10 +7,10 @@ import type {
   ContextMenuStatus,
   DeleteResult,
   ExtractEntriesResult,
+  ExpandResult,
   ExtractOptions,
   ExtractReport,
   FailedItem,
-  InputItem,
   InspectResult,
   JournalEntry,
   PasswordEntry,
@@ -34,7 +34,10 @@ export const api = {
   getSettings: () => call<Settings>("get_settings"),
   saveSettings: (settings: Settings) => call<void>("save_settings", { settings }),
   detectTools: () => call<Tools>("detect_tools"),
-  expandInputs: (paths: string[]) => call<{ items: InputItem[]; skipped: string[] }>("expand_inputs", { paths }),
+  expandInputs: (paths: string[], recursive = true) => call<ExpandResult>("expand_inputs", { paths, recursive }),
+  cancelExpand: () => call<void>("cancel_expand"),
+  expandRenameInputs: (paths: string[], recursive: boolean, includeFolders: boolean) =>
+    call<{ paths: string[]; folders: string[]; truncated: boolean }>("expand_rename_inputs", { paths, recursive, includeFolders }),
   extractJob: (jobId: string, source: string, options: ExtractOptions, passwords: string[]) =>
     call<ExtractReport>("extract_job", { jobId, source, options, passwords }),
   retryJob: (jobId: string, source: string, outputDir: string, items: FailedItem[], options: ExtractOptions, passwords: string[]) =>
@@ -64,7 +67,10 @@ export const api = {
   setContextMenu: (enabled: boolean, label: string) => call<ContextMenuStatus>("set_context_menu", { enabled, label }),
 };
 
-/** 右键菜单 / 第二次启动时由后端推送的待入队路径事件 */
+/** 文件夹扫描进度事件 */
+export const EXPAND_PROGRESS_EVENT = "expand://progress";
+
+/** 右键菜单 / 第二次启动时后端发出的“有新的待入队路径”通知（路径用 takeStartupPaths 取走） */
 export const OPEN_PATHS_EVENT = "deep-unpack://open-paths";
 
 /** 本地文件 → 可在 WebView 中加载的 URL。 */

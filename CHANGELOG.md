@@ -4,6 +4,32 @@ All notable changes to DeepUnpack are documented here. 格式参考 [Keep a Chan
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-02
+
+### Added / 新增
+- **文件夹支持**：拖入文件夹、「选择文件夹」、资源管理器右键文件夹 / **文件夹空白处**（新增 `Directory\Background\shell`，`%V`）、命令行传入文件夹，均在后台递归扫描（可在高级选项关闭「扫描子文件夹」），魔数 + 后缀识别其中全部压缩包（含伪装后缀），分卷归组成一项，跨输入去重；大目录显示进度、可取消，不跟随符号链接 / 目录联接，跳过无权限目录与回收站等系统目录。扫描完提示「在文件夹 X 中找到 N 个压缩包」，0 个时可一键在「筛选预览」中打开；队列项显示来源文件夹。
+  **Folder support**: drop / choose / right-click (incl. folder background) / command-line folders are scanned in the background for every archive (disguised ones too), split volumes grouped, duplicates removed, with progress, cancel and a per-folder summary.
+- **批量重命名加入文件夹**：拖入或选择任意文件夹，加入其中全部文件（可含子文件夹），可选把文件夹本身一起改名；文件夹名不拆扩展名；文件夹与其中文件一起改名时先内后外执行，撤销按相反顺序完整恢复。
+  **Rename folders**: add every file in a folder (subfolders optional) and optionally the folder itself; renaming and undo handle folders and their contents together.
+- **任务栏进度 + 完成提醒**：解压时任务栏显示整批进度，窗口不在前台时完成后闪烁提醒。
+  **Taskbar progress** and attention flash when a batch finishes in the background.
+- **完成后打开输出文件夹**（高级选项，默认关闭）。 **Open output folder when done** (optional).
+- **复制失败清单**：一键复制所有待处理项的路径、状态与原因。 **Copy failure list** with paths and reasons.
+
+### Fixed / 修复
+- 冷启动时在资源管理器里多选多个文件 / 文件夹右键，除第一个外的路径可能在窗口加载完成前送达而丢失；现在先进入待处理队列、窗口就绪后统一入队，连续推送合并为一次。
+  Multi-select right-click while the app was closed could drop items.
+- 已开启右键菜单的老用户升级后自动补齐新增的「文件夹空白处」入口（仍指向原程序，不与另一份安装版 / 便携版抢占）；设置页能识别缺项并一键修复。
+- 连续快速入队（多次拖入、右键多选）时同一个压缩包可能重复入队。 The same archive could be queued twice when paths arrived in quick succession.
+- 取消或失败时，解了一半的输出目录会残留，重试又生成「name (2)」；现在会移除本次新建的半截目录。对已解出部分内容后被取消的任务，「重试」会从输出目录里剩下的中间层继续，不再从头解一遍。
+  Cancelled / failed runs no longer leave half-extracted folders; retrying a cancelled job resumes instead of starting over.
+- 批量重命名把文件夹名中的点当作扩展名（`My.Album` 会被「扩展名大写」改成 `My.ALBUM`）。
+- 「发现新版本」提示点「查看」后，设置页需要再手动点一次检查才显示更新内容；现在会自动检查。
+- 切换界面语言时，不再把指向另一份安装版 / 便携版的右键菜单改成指向当前程序。
+
+### Changed / 变更
+- 「批量重命名」列表计数改为「N 项」（可包含文件夹）。
+
 ## [0.2.0] - 2026-11-27
 
 ### Added / 新增
@@ -48,6 +74,7 @@ All notable changes to DeepUnpack are documented here. 格式参考 [Keep a Chan
 - 安全门限：最大深度、累计体积上限（默认 **200 GB**，0 = 不限）、路径穿越拦截、符号链接移除、中间层不重复计体积。
 - 工程化：GitHub Actions CI（`pnpm build` + `cargo test`）与打 tag 自动发版、Issue 模板、`SECURITY.md`。
 
-[Unreleased]: https://github.com/Qiuizi/DeepUnpack/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Qiuizi/DeepUnpack/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Qiuizi/DeepUnpack/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Qiuizi/DeepUnpack/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Qiuizi/DeepUnpack/releases/tag/v0.1.0

@@ -122,6 +122,10 @@
       "en": "Skipped a self-referencing / duplicate archive: $1"
     },
     {
+      "re": "^继续：(.+)$",
+      "en": "Resuming: $1"
+    },
+    {
       "re": "^重试：(.+)$",
       "en": "Retry: $1"
     },

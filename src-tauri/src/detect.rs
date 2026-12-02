@@ -260,17 +260,79 @@ pub fn unique_dir(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!("{name}-{}", std::process::id()))
 }
 
-/// 在目录中（可递归）收集压缩包入口：自动跳过非首卷。
-pub fn scan_archives(root: &Path, recursive: bool) -> Vec<PathBuf> {
+/// 文件夹扫描统计（用于“在文件夹 X 中找到 N 个压缩包”的反馈）。
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanStats {
+    /// 检查过的文件数
+    pub files: u64,
+    /// 进入过的子文件夹数
+    pub dirs: u64,
+    /// 无权限 / 无法读取而跳过的目录或文件数
+    pub denied: u64,
+    /// 跳过的符号链接 / 目录联接（不跟随，避免循环）
+    pub links: u64,
+}
+
+/// 系统保留目录：扫描整个磁盘或下载目录时直接跳过。
+const SKIP_DIRS: &[&str] = &["$recycle.bin", "system volume information", "$windows.~bt", "$windows.~ws"];
+
+/// 在目录中（可递归）收集压缩包入口，带取消与进度回调：
+/// - 魔数 + 后缀识别（含伪装后缀），自动跳过分卷的非首卷；
+/// - 不跟随符号链接 / 目录联接（不会陷入循环），无权限的目录计数后跳过；
+/// - `progress(stats, found, current)` 每检查 64 个文件回调一次。
+///
+/// 返回 `(压缩包列表, 统计, 是否被取消)`。
+pub fn scan_archives_with(
+    root: &Path,
+    recursive: bool,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
+    progress: &mut dyn FnMut(&ScanStats, usize, &Path),
+) -> (Vec<PathBuf>, ScanStats, bool) {
     let mut found = Vec::new();
+    let mut stats = ScanStats::default();
+    let mut cancelled = false;
     let walker = walkdir::WalkDir::new(root)
         .follow_links(false)
-        .max_depth(if recursive { usize::MAX } else { 1 });
-    for e in walker.into_iter().flatten() {
-        if !e.file_type().is_file() {
+        .max_depth(if recursive { usize::MAX } else { 1 })
+        .into_iter()
+        .filter_entry(|e| {
+            e.depth() == 0
+                || !e.file_type().is_dir()
+                || !SKIP_DIRS.contains(&e.file_name().to_string_lossy().to_ascii_lowercase().as_str())
+        });
+    for res in walker {
+        if cancel.map(|c| c.load(std::sync::atomic::Ordering::Relaxed)).unwrap_or(false) {
+            cancelled = true;
+            break;
+        }
+        let e = match res {
+            Ok(e) => e,
+            Err(_) => {
+                stats.denied += 1;
+                continue;
+            }
+        };
+        if e.depth() == 0 {
             continue;
         }
+        let ft = e.file_type();
+        if ft.is_symlink() {
+            stats.links += 1;
+            continue;
+        }
+        if ft.is_dir() {
+            stats.dirs += 1;
+            continue;
+        }
+        if !ft.is_file() {
+            continue;
+        }
+        stats.files += 1;
         let p = e.path();
+        if stats.files % 64 == 0 {
+            progress(&stats, found.len(), p);
+        }
         if is_secondary_volume(p) {
             continue;
         }
@@ -278,8 +340,14 @@ pub fn scan_archives(root: &Path, recursive: bool) -> Vec<PathBuf> {
             found.push(p.to_path_buf());
         }
     }
+    progress(&stats, found.len(), root);
     found.sort();
-    found
+    (found, stats, cancelled)
+}
+
+/// 在目录中（可递归）收集压缩包入口：自动跳过非首卷。
+pub fn scan_archives(root: &Path, recursive: bool) -> Vec<PathBuf> {
+    scan_archives_with(root, recursive, None, &mut |_, _, _| {}).0
 }
 
 #[cfg(test)]

@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { AlertCircle, ArrowDownAZ, ArrowRight, Bookmark, FilePlus2, FolderPlus, Languages, Plus, RotateCcw, Undo2, Wand2, X } from "lucide-react";
+import { AlertCircle, ArrowDownAZ, ArrowRight, Bookmark, FilePlus2, Folder, FolderPlus, Languages, Plus, RotateCcw, Undo2, Wand2, X } from "lucide-react";
 import { api, errText } from "../lib/api";
 import { baseName, cx, naturalCompare } from "../lib/format";
 import { diffChars } from "../lib/diff";
 import { isDemo } from "../lib/env";
 import { demoRenameRules } from "../lib/demo";
 import { DEFAULT_RULES, type JournalEntry, type PreviewItem, type RenameRules } from "../lib/types";
-import { Button, Checkbox, EmptyState, Input, Segmented, Switch, useToast } from "../components/ui";
+import { Button, Checkbox, EmptyState, Input, Segmented, Switch, Toggle, useToast } from "../components/ui";
 import { getLang, t } from "../lib/i18n";
 import { tb } from "../lib/backendText";
 
@@ -20,6 +20,36 @@ const FIX_ENCODINGS: { value: FixEnc; label: string }[] = [
   { value: "big5", label: "Big5" },
   { value: "utf8", label: "UTF-8" },
 ];
+
+/** 加入文件夹时的选项（持久化） */
+const FOLDER_OPTS_KEY = "deepunpack-rename-folder-opts";
+interface FolderOpts {
+  /** 连同子文件夹里的文件 */
+  recursive: boolean;
+  /** 把文件夹本身也加入列表（可一起改名） */
+  includeFolders: boolean;
+}
+function readFolderOpts(): FolderOpts {
+  try {
+    return { recursive: false, includeFolders: false, ...JSON.parse(localStorage.getItem(FOLDER_OPTS_KEY) ?? "{}") };
+  } catch {
+    return { recursive: false, includeFolders: false };
+  }
+}
+
+/** 改名后更新列表里的路径：精确匹配的直接替换；被改名文件夹里的项替换前缀（按执行顺序依次套用） */
+export function remapPaths(paths: string[], ops: { from: string; to: string }[]): string[] {
+  return paths.map((p) => {
+    let cur = p;
+    for (const o of ops) {
+      const f = o.from.toLowerCase();
+      const c = cur.toLowerCase();
+      if (c === f) cur = o.to;
+      else if (c.startsWith(f + "\\") || c.startsWith(f + "/")) cur = o.to + cur.slice(o.from.length);
+    }
+    return cur;
+  });
+}
 
 /** 规则预设：当前组合规则（含各分组开关）的命名快照，持久化在 localStorage */
 interface RulePreset {
@@ -228,11 +258,14 @@ export default function RenamePage({
   setPaths,
   active,
   dragging,
+  dropped,
 }: {
   paths: string[];
   setPaths: (p: string[] | ((x: string[]) => string[])) => void;
   active: boolean;
   dragging: boolean;
+  /** 拖入到本页的文件 / 文件夹（n 每次拖入递增） */
+  dropped?: { paths: string[]; n: number } | null;
 }) {
   const toast = useToast();
   const [rules, setRules] = useState<RenameRules>(() => (isDemo ? { ...DEFAULT_RULES, ...demoRenameRules } : DEFAULT_RULES));
@@ -241,6 +274,18 @@ export default function RenamePage({
   const [preview, setPreview] = useState<Map<string, PreviewItem>>(new Map());
   const [busy, setBusy] = useState(false);
   const [last, setLast] = useState<JournalEntry | null>(null);
+  const [folderOpts, setFolderOptsState] = useState<FolderOpts>(readFolderOpts);
+  const [dirs, setDirs] = useState<Set<string>>(new Set());
+  const setFolderOpts = (patch: Partial<FolderOpts>) =>
+    setFolderOptsState((o) => {
+      const nx = { ...o, ...patch };
+      try {
+        localStorage.setItem(FOLDER_OPTS_KEY, JSON.stringify(nx));
+      } catch {
+        /* ignore */
+      }
+      return nx;
+    });
 
   // 关闭的规则组不参与计算
   const effective = useMemo<RenameRules>(
@@ -290,21 +335,45 @@ export default function RenamePage({
     const p = await openDialog({ multiple: true, directory: false, title: t("选择要重命名的文件") }).catch(() => null);
     if (p) setPaths((xs) => Array.from(new Set([...xs, ...(Array.isArray(p) ? p : [p])])));
   };
+  /** 加入任意文件 / 文件夹：文件夹按选项展开成其中的文件（可含子文件夹），可选把文件夹本身也加入 */
+  const addMixed = useCallback(
+    async (input: string[], opts: FolderOpts) => {
+      if (!input.length) return;
+      try {
+        const res = await api.expandRenameInputs(input, opts.recursive, opts.includeFolders);
+        setPaths((xs) => {
+          const have = new Set(xs.map((x) => x.toLowerCase()));
+          return [...xs, ...res.paths.filter((p) => !have.has(p.toLowerCase()))];
+        });
+        if (res.folders.length) setDirs((d) => new Set([...d, ...res.folders]));
+        if (res.truncated) toast({ kind: "info", text: t("文件太多，只加入了前 {0} 个", res.paths.length) });
+        else if (!res.paths.length) toast({ kind: "info", text: t("文件夹里没有文件") });
+      } catch (e) {
+        toast({ kind: "error", text: errText(e) });
+      }
+    },
+    [setPaths, toast],
+  );
   const addFolder = async () => {
-    const p = await openDialog({ multiple: false, directory: true, title: t("选择文件夹（添加其中的文件，不含子文件夹）") }).catch(() => null);
-    if (typeof p !== "string") return;
-    const res = await api.scanDir(p, false);
-    const fs = res.files.map((f) => f.path).sort((a, b) => naturalCompare(baseName(a), baseName(b)));
-    setPaths((xs) => Array.from(new Set([...xs, ...fs])));
+    const p = await openDialog({ multiple: true, directory: true, title: t("选择文件夹") }).catch(() => null);
+    if (!p) return;
+    addMixed(Array.isArray(p) ? p : [p], folderOpts);
   };
+  // 拖入本页
+  const optsRef = useRef(folderOpts);
+  optsRef.current = folderOpts;
+  useEffect(() => {
+    if (dropped?.paths.length) addMixed(dropped.paths, optsRef.current);
+  }, [dropped, addMixed]);
 
   const undo = async () => {
     try {
       const entry = await api.lastUndo();
       const r = await api.undoLast();
       if (entry) {
-        const back = new Map(entry.ops.map((o) => [o.to.toLowerCase(), o.from]));
-        setPaths((xs) => xs.map((p) => back.get(p.toLowerCase()) ?? p));
+        const back = [...entry.ops].reverse().map((o) => ({ from: o.to, to: o.from }));
+        setPaths((xs) => remapPaths(xs, back));
+        setDirs((d) => new Set(remapPaths([...d], back)));
       }
       toast({ kind: r.failed.length ? "error" : "success", text: t("已撤销「{0}」：恢复 {1} 个", tb(r.label), r.restored) + (r.failed.length ? t("，{0} 个失败", r.failed.length) : "") });
       refreshLast();
@@ -317,9 +386,9 @@ export default function RenamePage({
     setBusy(true);
     try {
       const r = await api.executeRename(targets, effective);
-      const map = new Map(r.ops.map((o) => [o.from, o.to]));
-      setPaths((xs) => xs.map((p) => map.get(p) ?? p));
-      setUnchecked((s) => new Set([...s].map((p) => map.get(p) ?? p)));
+      setPaths((xs) => remapPaths(xs, r.ops));
+      setUnchecked((s) => new Set(remapPaths([...s], r.ops)));
+      setDirs((d) => new Set(remapPaths([...d], r.ops)));
       toast({ kind: "success", text: t("已重命名 {0} 个文件", r.renamed), action: { label: t("撤销"), run: undo } });
       refreshLast();
     } catch (e) {
@@ -448,7 +517,7 @@ export default function RenamePage({
       <section className="flex min-w-0 flex-1 flex-col bg-surface">
         <div className="flex h-12 shrink-0 items-center gap-1 border-b border-hairline pr-3 pl-5">
           <div className="tnum mr-auto flex items-baseline gap-2 text-[12.5px] text-ink-3">
-            <span className="text-[13.5px] font-semibold text-ink">{t("{0} 个文件", paths.length)}</span>
+            <span className="text-[13.5px] font-semibold text-ink">{t("{0} 项", paths.length)}</span>
             {paths.length > 0 && (
               <>
                 <span>{t("· 选中 {0}", targets.length)}</span>
@@ -460,7 +529,7 @@ export default function RenamePage({
           <Button size="sm" variant="ghost" onClick={addFiles}>
             <FilePlus2 size={14} strokeWidth={1.75} /> {t("添加文件")}
           </Button>
-          <Button size="sm" variant="ghost" onClick={addFolder}>
+          <Button size="sm" variant="ghost" onClick={addFolder} title={t("文件夹会展开为其中的文件；含子文件夹、包含文件夹本身可在下方设置")}>
             <FolderPlus size={14} strokeWidth={1.75} /> {t("添加文件夹")}
           </Button>
           <Button
@@ -476,6 +545,16 @@ export default function RenamePage({
             {t("清空")}
           </Button>
         </div>
+        <div className="flex h-10 shrink-0 flex-wrap items-center gap-x-4 border-b border-hairline bg-canvas px-5">
+          <span className="text-[12px] text-ink-3">{t("加入文件夹时")}</span>
+          <Toggle checked={folderOpts.recursive} onChange={(v) => setFolderOpts({ recursive: v })} label={t("包含子文件夹")} hint={t("把子文件夹里的文件也一起加入")} />
+          <Toggle
+            checked={folderOpts.includeFolders}
+            onChange={(v) => setFolderOpts({ includeFolders: v })}
+            label={t("重命名文件夹本身")}
+            hint={t("把拖入 / 选择的文件夹也加入列表，和里面的文件一起改名（文件夹没有扩展名）")}
+          />
+        </div>
         {errors.length > 0 && (
           <div className="flex items-center gap-2 border-b border-hairline bg-danger-soft px-5 py-2 text-[12.5px] text-danger">
             <AlertCircle size={14} strokeWidth={1.9} /> {t("{0} 个冲突，已禁止执行：{1} → {2}（{3}）", errors.length, errors[0].oldName, errors[0].newName, tb(errors[0].error ?? ""))}
@@ -483,7 +562,7 @@ export default function RenamePage({
         )}
         <div className="min-h-0 flex-1 overflow-auto">
           {paths.length === 0 ? (
-            <EmptyState icon={<Wand2 size={22} strokeWidth={1.6} />} title={t("添加要重命名的文件")} desc={t("在「筛选预览」里勾选后点「送去重命名」，或直接拖入文件。左边调规则，右边实时看效果。")}>
+            <EmptyState icon={<Wand2 size={22} strokeWidth={1.6} />} title={t("添加要重命名的文件")} desc={t("在「筛选预览」里勾选后点「送去重命名」，或直接拖入文件 / 文件夹。左边调规则，右边实时看效果。")}>
               <div className="flex gap-2">
                 <Button variant="primary" onClick={addFiles}>
                   <FilePlus2 size={14} strokeWidth={1.75} /> {t("添加文件")}
@@ -531,7 +610,10 @@ export default function RenamePage({
                       </td>
                       <td className="tnum text-[11.5px] text-ink-3">{i + 1}</td>
                       <td className="pr-2">
-                        <DiffName a={oldName} b={it?.newName ?? oldName} side="old" />
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          {dirs.has(p) && <Folder size={13} strokeWidth={1.9} className="shrink-0 text-accent" aria-label={t("文件夹")} />}
+                          <DiffName a={oldName} b={it?.newName ?? oldName} side="old" />
+                        </span>
                       </td>
                       <td className="text-ink-3">
                         <ArrowRight size={13} strokeWidth={1.75} />

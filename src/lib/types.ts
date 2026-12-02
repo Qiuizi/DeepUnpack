@@ -12,6 +12,10 @@ export interface ExtractOptions {
   useClipboard: boolean;
   /** ZIP 文件名代码页 */
   codePage: CodePage;
+  /** 拖入 / 选择文件夹时扫描子文件夹 */
+  scanSubfolders: boolean;
+  /** 全部完成后自动打开输出文件夹 */
+  openOutputWhenDone: boolean;
 }
 
 /** ZIP 文件名代码页：auto 交给 7-Zip 判断（UTF-8 标志 / 系统 OEM 代码页） */
@@ -36,6 +40,8 @@ export const DEFAULT_OPTIONS: ExtractOptions = {
   outputRoot: null,
   useClipboard: true,
   codePage: "auto",
+  scanSubfolders: true,
+  openOutputWhenDone: false,
 };
 
 export interface FailedItem {
@@ -89,6 +95,8 @@ export interface Job {
   logs: LogLine[];
   report?: ExtractReport;
   extraPasswords: string[];
+  /** 来自哪个文件夹（拖入 / 选择 / 右键文件夹时） */
+  origin?: string | null;
 }
 
 export interface InputItem {
@@ -97,6 +105,32 @@ export interface InputItem {
   size: number;
   kind: string;
   volumes: number;
+  origin: string | null;
+}
+
+export interface FolderSummary {
+  path: string;
+  name: string;
+  found: number;
+  files: number;
+  dirs: number;
+  denied: number;
+  links: number;
+}
+
+export interface ExpandResult {
+  items: InputItem[];
+  skipped: string[];
+  folders: FolderSummary[];
+  duplicates: number;
+  cancelled: boolean;
+}
+
+export interface ScanProgress {
+  folder: string;
+  files: number;
+  found: number;
+  current: string;
 }
 
 export type FileKind = "image" | "video" | "audio" | "document" | "archive" | "other";
@@ -234,6 +268,8 @@ export interface Settings {
 export interface ContextMenuStatus {
   supported: boolean;
   enabled: boolean;
+  /** 文件 / 文件夹 / 文件夹空白处三处菜单都已注册 */
+  complete: boolean;
   command: string | null;
   upToDate: boolean;
   exePath: string;

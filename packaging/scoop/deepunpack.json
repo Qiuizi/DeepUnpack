@@ -1,13 +1,13 @@
 {
-    "version": "0.2.0",
+    "version": "0.3.0",
     "description": "Unpack nested, encrypted and disguised archives all the way down, then preview and batch-rename the results.",
     "homepage": "https://deepunpack.vercel.app",
     "license": "MIT",
     "notes": "The built-in 7-Zip engine lives in resources\\7zip. Turn on the Explorer context menu in Settings (current user only).",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/Qiuizi/DeepUnpack/releases/download/v0.2.0/DeepUnpack_0.2.0_x64_portable.zip",
-            "hash": "d74ac63a4cb4ac93c5e4b13c0a40c1de1615e4e669c1cdf3524d3a2c33146d58"
+            "url": "https://github.com/Qiuizi/DeepUnpack/releases/download/v0.3.0/DeepUnpack_0.3.0_x64_portable.zip",
+            "hash": "f197896f65e84dec2a5727e0fcd676ce49567cfa4dd3433d6add50c5f2f03afa"
         }
     },
     "bin": [["deep-unpack.exe", "deepunpack"]],

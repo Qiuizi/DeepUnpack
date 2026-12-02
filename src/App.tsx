@@ -84,7 +84,10 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [tools, setTools] = useState<Tools | null>(null);
   const [dragging, setDragging] = useState(false);
-  const jobs = useJobs(options, sessionPasswords, toast);
+  const [renameDrop, setRenameDrop] = useState<{ paths: string[]; n: number } | null>(null);
+  const [checkUpdateOnOpen, setCheckUpdateOnOpen] = useState(false);
+  const openFoldersRef = useRef<(folders: string[]) => void>(() => {});
+  const jobs = useJobs(options, sessionPasswords, toast, (folders) => openFoldersRef.current(folders));
 
   const refreshTools = useCallback(() => {
     api.detectTools().then(setTools).catch((e) => toast({ kind: "error", text: errText(e) }));
@@ -118,7 +121,18 @@ export default function App() {
     const id = setTimeout(() => {
       checkForUpdate(pkg.version)
         .then((u) => {
-          if (u.hasUpdate) toast({ kind: "info", text: t("发现新版本 v{0}", u.latest), action: { label: t("查看"), run: () => setShowSettings(true) } });
+          if (u.hasUpdate)
+            toast({
+              kind: "info",
+              text: t("发现新版本 v{0}", u.latest),
+              action: {
+                label: t("查看"),
+                run: () => {
+                  setCheckUpdateOnOpen(true);
+                  setShowSettings(true);
+                },
+              },
+            });
         })
         .catch(() => {});
     }, 4000);
@@ -140,7 +154,8 @@ export default function App() {
         if (!paths.length) return;
         if (tabRef.current === "unpack") jobs.addPaths(paths);
         else if (tabRef.current === "browse") setBrowseRoots(paths);
-        else setRenamePaths((xs) => Array.from(new Set([...xs, ...paths])));
+        // 重命名页：文件夹会按页面上的选项展开成其中的文件（可含子文件夹 / 文件夹本身）
+        else setRenameDrop((d) => ({ paths, n: (d?.n ?? 0) + 1 }));
       }
     });
     return () => {
@@ -148,17 +163,29 @@ export default function App() {
     };
   }, [jobs.addPaths]);
 
-  // 右键菜单 / 命令行传入的路径：首次启动时取走启动参数，已运行时由单实例事件推送
+  // 右键菜单 / 命令行传入的路径：后端先把路径放进待处理队列，再发通知；前端在监听就绪后
+  // 主动取一次（冷启动时多选右键会同时拉起多个进程，通知可能早于页面加载），之后每次收到通知再取。
+  // 连续的通知合并 200ms 再入队，多选 N 项只弹一次结果提示。
   useEffect(() => {
     if (!isTauri) return;
-    const enqueue = (paths: string[]) => {
-      if (!paths.length) return;
-      setTab("unpack");
-      jobs.addPaths(paths);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const drain = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        api
+          .takeStartupPaths()
+          .then((paths) => {
+            if (!paths.length) return;
+            setTab("unpack");
+            jobs.addPaths(paths);
+          })
+          .catch(() => {});
+      }, 200);
     };
-    api.takeStartupPaths().then(enqueue).catch(() => {});
-    const un = listen<string[]>(OPEN_PATHS_EVENT, (ev) => enqueue(ev.payload ?? []));
+    const un = listen(OPEN_PATHS_EVENT, drain);
+    un.then(drain);
     return () => {
+      clearTimeout(timer);
       un.then((f) => f());
     };
   }, [jobs.addPaths]);
@@ -182,6 +209,7 @@ export default function App() {
     setBrowseRoots(roots);
     setTab("browse");
   }, []);
+  openFoldersRef.current = openInBrowser;
 
   const sendToRename = useCallback((paths: string[]) => {
     setRenamePaths(paths);
@@ -256,14 +284,18 @@ export default function App() {
           />
         </div>
         <div className={cx("h-full", tab !== "rename" && "hidden")}>
-          <RenamePage paths={renamePaths} setPaths={setRenamePaths} active={tab === "rename"} dragging={dragging && tab === "rename"} />
+          <RenamePage paths={renamePaths} setPaths={setRenamePaths} active={tab === "rename"} dragging={dragging && tab === "rename"} dropped={renameDrop} />
         </div>
       </main>
 
       <PasswordDialog open={showPw} onClose={() => setShowPw(false)} />
       <SettingsDialog
         open={showSettings}
-        onClose={() => setShowSettings(false)}
+        onClose={() => {
+          setShowSettings(false);
+          setCheckUpdateOnOpen(false);
+        }}
+        checkUpdateOnOpen={checkUpdateOnOpen}
         tools={tools}
         onChanged={refreshTools}
         theme={theme}

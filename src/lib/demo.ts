@@ -3,7 +3,7 @@
  * 只有在「非 Tauri 浏览器 + URL 显式带 ?demo=」时才会被调用（见 env.ts / api.ts），
  * 桌面端运行时完全不触发。所有路径均为虚构示例，不含任何个人信息。
  */
-import type { ArchiveEntry, ExtractEvent, ExtractReport, FileEntry, FileKind, InspectResult, Job, PreviewItem, RenameRules } from "./types";
+import type { ArchiveEntry, ExtractEvent, ExtractReport, FileEntry, FileKind, InputItem, InspectResult, Job, PreviewItem, RenameRules } from "./types";
 import { demoTour } from "./env";
 import { fixMojibake } from "./mojibake";
 
@@ -409,11 +409,35 @@ export async function demoInvoke(cmd: string, args: Record<string, unknown>): Pr
       return { supported: true, enabled: args.enabled !== false, command: null, upToDate: true, exePath: "C:\\Program Files\\DeepUnpack\\deep-unpack.exe" };
     case "take_startup_paths":
       return [];
-    case "expand_inputs":
+    case "expand_inputs": {
+      const paths = (args.paths as string[]) ?? [];
+      // 演示：没有扩展名的路径当作文件夹，模拟扫描出其中的压缩包
+      const isDir = (p: string) => !/\.[^\\.]+$/.test(p);
+      const items = paths.flatMap((p): InputItem[] =>
+        isDir(p)
+          ? ["相册备份.7z.001", "资料/课件合集.rar", "伪装/holiday.jpg"].map((rel) => ({
+              path: `${p}\\${rel.replace(/\//g, "\\")}`,
+              name: rel.split("/").pop()!,
+              size: 1_200_000_000,
+              kind: "7z",
+              volumes: rel.endsWith(".001") ? 3 : 1,
+              origin: p,
+            }))
+          : [{ path: p, name: p.split("\\").pop() ?? p, size: 7_812_000_000, kind: "7z", volumes: 1, origin: null }],
+      );
+      if (paths.some(isDir)) await sleep(900);
       return {
-        items: ((args.paths as string[]) ?? []).map((p) => ({ path: p, name: p.split("\\").pop() ?? p, size: 7_812_000_000, kind: "7z", volumes: 1 })),
+        items,
         skipped: [],
+        folders: paths.filter(isDir).map((p) => ({ path: p, name: p.split("\\").pop() ?? p, found: 3, files: 1284, dirs: 37, denied: 0, links: 0 })),
+        duplicates: 0,
+        cancelled: false,
       };
+    }
+    case "cancel_expand":
+      return null;
+    case "expand_rename_inputs":
+      return { paths: args.paths as string[], folders: [], truncated: false };
     case "inspect_archive":
       await sleep(450);
       return tourInspect(String(args.source));

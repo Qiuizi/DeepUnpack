@@ -6,6 +6,7 @@ pub mod clipboard;
 pub mod detect;
 pub mod extractor;
 pub mod files;
+pub mod inputs;
 pub mod journal;
 pub mod mojibake;
 pub mod passwords;
@@ -21,6 +22,8 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
 
 static CANCEL: AtomicBool = AtomicBool::new(false);
+/// 文件夹扫描的取消标志（与解压互不干扰）
+static SCAN_CANCEL: AtomicBool = AtomicBool::new(false);
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -98,67 +101,33 @@ async fn detect_tools(app: AppHandle) -> Result<Tools, String> {
     .await
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct InputItem {
-    path: String,
-    name: String,
-    size: u64,
-    kind: String,
-    volumes: usize,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ExpandResult {
-    items: Vec<InputItem>,
-    skipped: Vec<String>,
-}
-
-/// 把拖入/选择的文件与文件夹展开成压缩包队列：文件夹会递归扫描，分卷只保留首卷。
+/// 把拖入 / 选择 / 右键 / 命令行传入的文件与文件夹展开成压缩包队列。
+/// 文件夹在后台线程扫描（默认递归子文件夹），通过 `expand://progress` 上报进度，可用 `cancel_expand` 取消。
 #[tauri::command]
-async fn expand_inputs(paths: Vec<String>) -> Result<ExpandResult, String> {
+async fn expand_inputs(app: AppHandle, paths: Vec<String>, recursive: Option<bool>) -> Result<inputs::ExpandResult, String> {
+    SCAN_CANCEL.store(false, Ordering::SeqCst);
+    let recursive = recursive.unwrap_or(true);
     blocking(move || {
-        let mut all = Vec::new();
-        let mut skipped = Vec::new();
-        for p in paths {
-            let pb = PathBuf::from(&p);
-            if pb.is_dir() {
-                all.extend(detect::scan_archives(&pb, true));
-            } else if pb.is_file() {
-                if detect::is_secondary_volume(&pb) {
-                    // 拖入了后续卷：尝试找到首卷
-                    let first = detect::volume_siblings(&pb)
-                        .into_iter()
-                        .find(|s| !detect::is_secondary_volume(s) && s.is_file());
-                    match first {
-                        Some(f) => all.push(f),
-                        None => skipped.push(p),
-                    }
-                } else if detect::detect_archive(&pb).is_some() {
-                    all.push(pb);
-                } else {
-                    skipped.push(p);
-                }
+        let mut last = std::time::Instant::now();
+        inputs::expand(&paths, recursive, Some(&SCAN_CANCEL), &mut |p| {
+            if last.elapsed().as_millis() >= 120 {
+                last = std::time::Instant::now();
+                let _ = app.emit("expand://progress", p);
             }
-        }
-        let items = detect::group_entry_points(&all)
-            .into_iter()
-            .map(|p| {
-                let vols = detect::volume_siblings(&p);
-                let size = vols.iter().filter_map(|v| std::fs::metadata(v).ok()).map(|m| m.len()).sum();
-                InputItem {
-                    name: p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
-                    kind: detect::detect_archive(&p).map(|k| format!("{k:?}").to_lowercase()).unwrap_or_else(|| "archive".into()),
-                    path: p.display().to_string(),
-                    size,
-                    volumes: vols.len(),
-                }
-            })
-            .collect();
-        ExpandResult { items, skipped }
+        })
     })
     .await
+}
+
+#[tauri::command]
+fn cancel_expand() {
+    SCAN_CANCEL.store(true, Ordering::SeqCst);
+}
+
+/// 「批量重命名」加入文件夹：展开为其中的文件（可含子文件夹），可选把文件夹本身也加入。
+#[tauri::command]
+async fn expand_rename_inputs(paths: Vec<String>, recursive: bool, include_folders: bool) -> Result<inputs::RenameInputs, String> {
+    blocking(move || inputs::expand_for_rename(&paths, recursive, include_folders, 50_000)).await
 }
 
 #[derive(Clone, Serialize)]
@@ -457,6 +426,15 @@ fn paths_from_args<I: IntoIterator<Item = String>>(args: I, cwd: &Path) -> Vec<S
     out
 }
 
+/// 追加待入队路径（保持顺序、去重）。
+fn push_pending(queue: &mut Vec<String>, paths: Vec<String>) {
+    for p in paths {
+        if !queue.iter().any(|q| q.eq_ignore_ascii_case(&p)) {
+            queue.push(p);
+        }
+    }
+}
+
 #[tauri::command]
 fn take_startup_paths(state: tauri::State<StartupPaths>) -> Vec<String> {
     std::mem::take(&mut *state.0.lock().unwrap())
@@ -496,7 +474,12 @@ pub fn run() {
             let paths = paths_from_args(argv.into_iter().skip(1), Path::new(&cwd));
             focus_main(app);
             if !paths.is_empty() {
-                let _ = app.emit("deep-unpack://open-paths", paths);
+                // 先放进待处理队列再通知前端来取：窗口还没加载完（冷启动时多选右键会同时拉起多个进程）
+                // 也不会丢项；前端在监听就绪后会主动取一次。
+                if let Some(state) = app.try_state::<StartupPaths>() {
+                    push_pending(&mut state.0.lock().unwrap(), paths);
+                }
+                let _ = app.emit("deep-unpack://open-paths", ());
             }
         }))
         .plugin(tauri_plugin_dialog::init())
@@ -511,8 +494,9 @@ pub fn run() {
             }
             sevenzip::register_resource_dirs(dirs);
             // 便携版被移动位置后，自动把已开启的右键菜单指向新位置
+            // 老版本升级后补齐新增的注册项（文件夹空白处右键）
             let label = load_settings(app.handle()).context_menu_label;
-            std::thread::spawn(move || shell_ext::refresh_if_stale(Some(&label)));
+            std::thread::spawn(move || shell_ext::refresh_registration(Some(&label)));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -520,6 +504,8 @@ pub fn run() {
             save_settings,
             detect_tools,
             expand_inputs,
+            cancel_expand,
+            expand_rename_inputs,
             extract_job,
             retry_job,
             inspect_archive,
@@ -567,5 +553,13 @@ mod tests {
         ];
         let got = paths_from_args(args, tmp.path());
         assert_eq!(got, vec![f.display().to_string(), tmp.path().display().to_string()]);
+    }
+
+    #[test]
+    fn pending_paths_merge_without_loss_or_duplicates() {
+        let mut q = vec![r"D:\a".to_string()];
+        push_pending(&mut q, vec![r"D:\b".into(), r"d:\A".into()]);
+        push_pending(&mut q, vec![r"D:\c".into(), r"D:\b".into()]);
+        assert_eq!(q, vec![r"D:\a".to_string(), r"D:\b".into(), r"D:\c".into()]);
     }
 }

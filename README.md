@@ -13,7 +13,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/Qiuizi/DeepUnpack/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/Qiuizi/DeepUnpack/actions/workflows/ci.yml)
 [![License MIT](https://img.shields.io/badge/license-MIT-34c759?style=flat-square)](LICENSE)
 
-[**官网 deepunpack.vercel.app**](https://deepunpack.vercel.app) · [下载最新版](https://github.com/Qiuizi/DeepUnpack/releases/latest) · [v0.2 新功能](#v02-新功能) · [与 7-Zip / NanaZip / PeaZip 对比](#与-7-zip--nanazip--peazip-对比) · [常见问题](#常见问题)
+[**官网 deepunpack.vercel.app**](https://deepunpack.vercel.app) · [下载最新版](https://github.com/Qiuizi/DeepUnpack/releases/latest) · [v0.3 新功能](#v03-新功能) · [与 7-Zip / NanaZip / PeaZip 对比](#与-7-zip--nanazip--peazip-对比) · [常见问题](#常见问题)
 
 <br />
 
@@ -27,6 +27,16 @@
 
 网上下载的资源常常是「压缩包套压缩包」：外层 7z 套着改成 `.jpg` 的 zip，里面再套一个加密 rar，每层密码还不一样。
 **DeepUnpack 把它变成拖进去、点一下** —— 或者干脆在资源管理器里右键「用 DeepUnpack 解到底」。内置 7-Zip 引擎，下载即用；全部本地离线处理，每一步都能批量。
+
+## v0.3 新功能
+
+| | |
+| :-- | :-- |
+| **整个文件夹一次解到底** | 拖入文件夹、点「选择文件夹」、在文件夹上或**文件夹空白处**右键、命令行传文件夹路径都可以：后台递归扫描（可关闭子文件夹），用魔数 + 后缀找出其中全部压缩包（含伪装后缀），分卷自动归组成一项，同一个包不会重复入队。大目录有进度、可取消，跳过符号链接循环与无权限目录；扫描完提示「在文件夹 X 中找到 N 个压缩包」，一个都没有时可一键在筛选预览里打开。 |
+| **重命名整个文件夹** | 「批量重命名」可直接拖入 / 选择文件夹：加入其中全部文件（可含子文件夹），也可以把文件夹本身一起改名（文件夹名里的点不当扩展名），撤销同样一步到位。 |
+| **右键多选不丢项** | 冷启动时多选很多文件 / 文件夹右键，所有路径都会合并进同一个窗口一次入队；老版本开启过的右键菜单升级后自动补齐「文件夹空白处」入口。 |
+| **任务栏进度 · 完成提醒** | 解压时任务栏图标显示整批进度，窗口不在前台时完成后闪烁提醒；可选「完成后打开输出文件夹」；一键「复制失败清单」（路径 + 原因）。 |
+| **取消后接着解** | 中途停止不再留下解了一半的目录；对已解出部分的任务点「重试」会从剩下的中间层继续，不会从头再解一遍、生成 `(2)` 副本。 |
 
 ## v0.2 新功能
 
@@ -44,6 +54,7 @@ DeepUnpack **不是**通用压缩软件的替代品 —— 它专注「把下载
 
 | 能力 | **DeepUnpack** | 7-Zip | NanaZip | PeaZip |
 | :-- | :-: | :-: | :-: | :-: |
+| 整个文件夹批量扫描（伪装后缀、分卷归组、去重） | ✅ 拖入 / 右键文件夹即可 | ⚠️ 需手动多选压缩包 | ⚠️ 需手动多选压缩包 | ⚠️ 按扩展名批量解，不识别伪装 |
 | 嵌套压缩包递归一次解到底 | ✅ 自动逐层 | ❌ 需逐层手动 | ❌ 需逐层手动 | ⚠️ 可批量解文件夹内现有包，不继续解新解出的包 |
 | 伪装后缀（`.jpg` / `.pdf` 外壳）识别 | ✅ 魔数自动识别入队 | ⚠️ 需手动「打开压缩包」 | ⚠️ 同 7-Zip | ⚠️ 需手动打开 |
 | 多候选密码自动尝试 | ✅ 候选 / 剪贴板 / 文件名 / `密码.txt` / 密码本 | ❌ 手动输入 | ❌ 手动输入 | ⚠️ 加密密码管理器，需手动选择 |
@@ -65,7 +76,7 @@ DeepUnpack **不是**通用压缩软件的替代品 —— 它专注「把下载
 | :-- | :-- | :-- |
 | **一次解到底**<br /><sub>逐层递归，直到只剩正常文件</sub> | **识破伪装**<br /><sub>魔数识别 `.jpg` / `.pdf` 外壳，分卷自动归组</sub> | **自动试密码**<br /><sub>候选 · 剪贴板 · 文件名提示 · 包内 `密码.txt` · 密码本</sub> |
 | **Quick Look 预览**<br /><sub>图片、视频、音频、文本，空格即看</sub> | **批量整理**<br /><sub>移动、按类型归类、移至回收站，均可撤销</sub> | **可视化重命名**<br /><sub>规则叠加、字符级 Diff、规则预设、一键撤销</sub> |
-| **内置 7-Zip，零依赖**<br /><sub>安装包 / 便携版自带官方 7-Zip 26.06</sub> | **右键菜单直达**<br /><sub>文件 / 文件夹右键解到底，多选自动合并入队</sub> | **安全可靠**<br /><sub>密码本 DPAPI 加密 · 磁盘空间预检 · 中英双语</sub> |
+| **内置 7-Zip，零依赖**<br /><sub>安装包 / 便携版自带官方 7-Zip 26.06</sub> | **右键菜单直达**<br /><sub>文件 / 文件夹 / 文件夹空白处右键解到底，多选自动合并入队</sub> | **安全可靠**<br /><sub>密码本 DPAPI 加密 · 磁盘空间预检 · 中英双语</sub> |
 
 ### 一键解到底
 
@@ -74,11 +85,11 @@ DeepUnpack **不是**通用压缩软件的替代品 —— 它专注「把下载
   <img src="docs/images/hero-light.png" width="920" alt="DeepUnpack 一键解到底主界面" />
 </picture>
 
-- 批量拖入压缩包或文件夹，文件夹会扫描出其中全部压缩包；缺密码的行内直接补密码重试，不打断队列。
+- 批量拖入压缩包或文件夹：文件夹在后台递归扫描（有进度、可取消、可关闭子文件夹），找出其中全部压缩包（含伪装后缀）、分卷归组、自动去重，队列里标注来源文件夹；缺密码的行内直接补密码重试，不打断队列。
 - 自动识别伪装后缀、分卷（`.7z.001` / `.part1.rar` / `.z01`…）与多层加密，上一层命中的密码优先用于下一层。
 - 清理中间包、展平单层目录、清理 `__MACOSX` 等垃圾文件；深度与体积门限防压缩炸弹，**绝不删除你的原始压缩包**。
 - 每一层解压前预检目标磁盘剩余空间，不够时直接拦下并提示「预计需要 / 当前剩余」，不会解到一半把磁盘写满。
-- 资源管理器右键「用 DeepUnpack 解到底」：只写当前用户注册表、无需管理员，在设置里一键开关；程序已在运行时自动聚焦窗口并入队。
+- 资源管理器右键「用 DeepUnpack 解到底」：文件、文件夹、文件夹空白处都有；只写当前用户注册表、无需管理员，在设置里一键开关；程序已在运行时自动聚焦窗口并入队，多选不丢项。
 
 ### 筛选预览与批量整理
 
@@ -109,8 +120,8 @@ DeepUnpack **不是**通用压缩软件的替代品 —— 它专注「把下载
 
 | 文件 | 说明 |
 | :-- | :-- |
-| `DeepUnpack_0.2.0_x64-setup.exe` | 安装版（推荐），内置 7-Zip 引擎，开箱即用，支持应用内更新 |
-| `DeepUnpack_0.2.0_x64_portable.zip` | 便携版，解压即用：`deep-unpack.exe` + `resources/7zip/` |
+| `DeepUnpack_0.3.0_x64-setup.exe` | 安装版（推荐），内置 7-Zip 引擎，开箱即用，支持应用内更新 |
+| `DeepUnpack_0.3.0_x64_portable.zip` | 便携版，解压即用：`deep-unpack.exe` + `resources/7zip/` |
 | `SHA256SUMS.txt` | 校验：`Get-FileHash .\文件名 -Algorithm SHA256` |
 
 - 系统：Windows 10 / 11 x64（自带 WebView2）。**无需另装 7-Zip**；如需改用自己的 7-Zip / NanaZip，可在设置里指定路径。
@@ -124,7 +135,7 @@ DeepUnpack **不是**通用压缩软件的替代品 —— 它专注「把下载
 scoop install https://raw.githubusercontent.com/Qiuizi/DeepUnpack/main/packaging/scoop/deepunpack.json
 
 # WinGet（清单在 packaging/winget，尚未提交到 winget-pkgs；本地安装需先 winget settings --enable LocalManifestFiles）
-winget install --manifest .\packaging\winget\manifests\q\Qiuizi\DeepUnpack\0.2.0
+winget install --manifest .\packaging\winget\manifests\q\Qiuizi\DeepUnpack\0.3.0
 ```
 
 > 隐私：所有处理都在本机离线完成；密码本使用 **Windows DPAPI** 加密保存在 `%APPDATA%\com.qiuizi.deepunpack\`（旧版明文自动迁移）；删除默认进系统回收站。详见 [SECURITY.md](SECURITY.md)。
@@ -138,7 +149,7 @@ DeepUnpack 是个人开源项目，暂未购买代码签名证书，新版本发
 如不放心，可先用 Release 附带的 `SHA256SUMS.txt` 校验：
 
 ```powershell
-Get-FileHash .\DeepUnpack_0.2.0_x64-setup.exe -Algorithm SHA256
+Get-FileHash .\DeepUnpack_0.3.0_x64-setup.exe -Algorithm SHA256
 ```
 
 所有安装包均由公开的 [GitHub Actions 工作流](.github/workflows/release.yml) 或本仓库脚本从源码构建，可自行复现。
@@ -180,7 +191,7 @@ cd src-tauri && cargo test   # 单元测试 + 端到端测试（真实 7z，含�
 ./scripts/package-release.ps1  # 汇总安装包 + 便携版 zip + SHA256SUMS.txt 到 release-assets/
 ```
 
-产物：`src-tauri/target/release/deep-unpack.exe`、`src-tauri/target/release/bundle/nsis/DeepUnpack_0.2.0_x64-setup.exe`。
+产物：`src-tauri/target/release/deep-unpack.exe`、`src-tauri/target/release/bundle/nsis/DeepUnpack_0.3.0_x64-setup.exe`。
 
 CI：每次推送到 `main` 在 `windows-latest` 上跑 `pnpm build` + `cargo test`；推送 `v*` tag 自动拉取官方 7-Zip、构建、打包便携版、生成 `SHA256SUMS.txt` 并发布 Release（见 `.github/workflows/`）。
 
@@ -203,7 +214,8 @@ DeepUnpack/
    ├─ src/
    │  ├─ sevenzip.rs           # 7z 探测（自定义 → 内置 → 系统）、t / l / x 调用、进度解析
    │  ├─ shell_ext.rs          # Windows 右键菜单（HKCU 注册表）
-   │  ├─ detect.rs             # 魔数识别、分卷归组
+   │  ├─ detect.rs             # 魔数识别、分卷归组、可取消的文件夹扫描
+   │  ├─ inputs.rs             # 拖入 / 右键 / 命令行的文件与文件夹展开、去重、来源文件夹
    │  ├─ extractor.rs          # 递归解到底引擎、安全门限、磁盘空间预检、清理与展平、失败重试
    │  ├─ browse.rs             # 免解压预览（7z l -slt）与只提取选中项
    │  ├─ clipboard.rs          # 剪贴板候选密码识别（Win32，仅解压时读取）
@@ -214,7 +226,7 @@ DeepUnpack/
    │  ├─ batch.rs              # 批量移动、按类型归类、批量删除（回收站）
    │  └─ journal.rs            # 撤销日志与两阶段移动
    ├─ resources/7zip/          # 内置 7-Zip（构建时由 scripts/fetch-7zip.ps1 下载）
-   └─ tests/e2e.rs             # 端到端测试（真实 7z 构造嵌套加密伪装包）
+   └─ tests/                   # e2e.rs（真实 7z 构造嵌套加密伪装包）· folders.rs（文件夹扫描与重命名）· i18n.rs
 ```
 
 - 解压不重复造轮子：调用随应用内置的官方 **7-Zip** 命令行（也支持系统 7-Zip / NanaZip），Rust 负责调度、识别与安全控制；密码探测永远带 `-p`，不会卡在交互输入。
@@ -240,6 +252,7 @@ DeepUnpack/
 - 缺密码隔离与续解、真实分卷归组与解压、伪装 `.pdf` / 无后缀识别且 `docx` 不误判。
 - 批量重命名循环改名、子集执行、冲突 / 非法字符 / 保留名拦截、撤销完整恢复；批量移动、归类、删除。
 - v0.2：加密包免解压预览、只提取选中项（含路径穿越 / 错误密码 / 不存在条目拦截）、头部加密 7z 预览、手工构造的 GBK 老 ZIP 按代码页解压、剪贴板密码解析、乱码修复、后端消息英文翻译覆盖。
+- v0.3：文件夹递归 / 非递归扫描、伪装后缀、分卷归组（`.7z.001` / `.part1.rar` / `.r00`）、空目录、符号链接 / 目录联接循环、无权限目录、跨输入去重、扫描取消与进度；文件夹连同其中文件一起改名并撤销；取消不留半截目录、取消后续解；右键菜单三处注册与老版本升级补齐；单实例待入队路径合并。
 - 内置 7-Zip 探测优先级与真实解压、DPAPI 加解密与明文密码本无损迁移、磁盘剩余空间预检、右键菜单注册表读写（隔离测试键）、启动参数解析。
 
 </details>

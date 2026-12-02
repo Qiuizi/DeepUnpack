@@ -123,13 +123,18 @@ fn title_case(s: &str) -> String {
 
 /// 按规则计算第 index 个文件的新名字。
 pub fn apply_rules(name: &str, index: usize, rules: &RenameRules) -> Result<String, String> {
+    apply_rules_for(name, index, rules, false)
+}
+
+/// 同 [`apply_rules`]；`is_dir` 为真时整个名字都算主名（文件夹没有扩展名，扩展名规则不生效）。
+pub fn apply_rules_for(name: &str, index: usize, rules: &RenameRules, is_dir: bool) -> Result<String, String> {
     let fixed = if rules.fix_encoding.trim().is_empty() {
         None
     } else {
         crate::mojibake::fix_mojibake(name, &rules.fix_encoding)
     };
     let name = fixed.as_deref().unwrap_or(name);
-    let (mut stem, ext) = split_name(name);
+    let (mut stem, ext) = if is_dir { (name.to_string(), String::new()) } else { split_name(name) };
     if !rules.find.is_empty() {
         if rules.use_regex {
             let re = RegexBuilder::new(&rules.find)
@@ -166,6 +171,7 @@ pub fn apply_rules(name: &str, index: usize, rules: &RenameRules) -> Result<Stri
     }
     stem = format!("{}{}{}", rules.prefix, stem, rules.suffix);
     let ext = match rules.ext_mode.as_str() {
+        _ if is_dir => ext,
         "lower" => ext.to_lowercase(),
         "upper" => ext.to_uppercase(),
         "custom" => rules.custom_ext.trim().trim_start_matches('.').to_string(),
@@ -237,7 +243,7 @@ pub fn preview(paths: &[String], rules: &RenameRules) -> Vec<PreviewItem> {
         .map(|(i, p)| {
             let pb = PathBuf::from(p);
             let name = pb.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-            let r = apply_rules(&name, i, rules);
+            let r = apply_rules_for(&name, i, rules, pb.is_dir());
             (pb, r)
         })
         .collect();
@@ -263,7 +269,9 @@ fn execute_items(items: Vec<PreviewItem>, journal_path: &Path, label: String) ->
             to: Path::new(&i.path).with_file_name(&i.new_name).display().to_string(),
         })
         .collect();
-    journal::apply_two_phase(&ops)?;
+    // 文件夹与其中的文件一起改名时，先改深层的，再改外层文件夹
+    let ops = journal::order_deepest_first(ops);
+    journal::apply_layered(&ops)?;
     journal::push(journal_path, "rename", label, ops.clone())?;
     Ok(RenameResult { renamed: ops.len(), ops })
 }
@@ -317,6 +325,15 @@ mod tests {
         assert_eq!(apply_rules("ÖÐÎÄ.TXT", 0, &r).unwrap(), "fixed_中文.txt");
         // 正常文件名不受影响
         assert_eq!(apply_rules("readme.TXT", 0, &r).unwrap(), "fixed_readme.txt");
+    }
+
+    #[test]
+    fn folders_have_no_extension() {
+        let mut r = RenameRules::default();
+        r.ext_mode = "upper".into();
+        r.prefix = "2026-".into();
+        assert_eq!(apply_rules_for("My.Album", 0, &r, true).unwrap(), "2026-My.Album");
+        assert_eq!(apply_rules_for("My.Album", 0, &r, false).unwrap(), "2026-My.ALBUM");
     }
 
     #[test]

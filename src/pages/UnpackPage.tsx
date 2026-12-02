@@ -6,9 +6,12 @@ import {
   ChevronDown,
   ChevronRight,
   CircleDashed,
+  ClipboardList,
   Eye,
   FileArchive,
+  Folder,
   FolderOpen,
+  FolderSearch,
   KeyRound,
   Layers,
   Loader2,
@@ -23,9 +26,9 @@ import {
 } from "lucide-react";
 import { api } from "../lib/api";
 import { cx, formatBytes, formatDuration } from "../lib/format";
-import type { useJobs } from "../lib/useJobs";
+import { baseName, type useJobs } from "../lib/useJobs";
 import { CODE_PAGES, type ExtractOptions, type Job, type JobStatus, type Tools } from "../lib/types";
-import { Button, Input, Segmented, Toggle } from "../components/ui";
+import { Button, Input, Segmented, Toggle, useToast } from "../components/ui";
 import { ArchiveBrowser } from "../components/ArchiveBrowser";
 import { t } from "../lib/i18n";
 import { tb } from "../lib/backendText";
@@ -99,6 +102,14 @@ function PasswordChips({ value, onChange, placeholder, className }: { value: str
   );
 }
 
+/** 队列项在来源文件夹中的相对位置，例如 `下载 › 子目录` */
+function relFromOrigin(job: Job): string {
+  const o = job.origin ?? "";
+  const dir = job.source.slice(0, Math.max(0, job.source.length - job.name.length)).replace(/[\\/]+$/, "");
+  const rel = dir.toLowerCase().startsWith(o.toLowerCase()) ? dir.slice(o.length).replace(/^[\\/]+/, "") : "";
+  return rel ? `${baseName(o)} › ${rel.split(/[\\/]/).join(" › ")}` : baseName(o);
+}
+
 function JobRow({
   job,
   jobs,
@@ -139,6 +150,15 @@ function JobRow({
             <span className="truncate text-[13.5px] font-medium text-ink" title={job.source}>
               {job.name}
             </span>
+            {job.origin && (
+              <span
+                className="inline-flex max-w-[180px] shrink-0 items-center gap-1 truncate rounded-full bg-subtle px-1.5 text-[11px] leading-[18px] text-ink-3"
+                title={t("来自文件夹：{0}", job.origin)}
+              >
+                <Folder size={11} strokeWidth={2} className="shrink-0" />
+                <span className="truncate">{relFromOrigin(job)}</span>
+              </span>
+            )}
             {(r?.layers ?? 0) > 1 && (
               <span className="tnum inline-flex shrink-0 items-center gap-1 rounded-full bg-accent-soft px-1.5 text-[11px] leading-[18px] font-medium text-accent">
                 <Layers size={11} strokeWidth={2} /> {t("{0} 层", r!.layers)}
@@ -274,8 +294,10 @@ export default function UnpackPage({
   onOpenSettings: () => void;
   onOpenInBrowser: (roots: string[]) => void;
 }) {
+  const toast = useToast();
   const [adv, setAdv] = useState(false);
   const [showLog, setShowLog] = useState(false);
+  const scan = jobs.scan;
   const list = jobs.jobs;
   const count = (s: JobStatus[]) => list.filter((j) => s.includes(j.status)).length;
   const queued = count(["queued"]);
@@ -301,6 +323,21 @@ export default function UnpackPage({
   const pickDirs = async () => {
     const p = await openDialog({ multiple: true, directory: true, title: t("选择文件夹（将扫描其中所有压缩包）") }).catch(() => null);
     if (p) jobs.addPaths(Array.isArray(p) ? p : [p]);
+  };
+  /** 把失败 / 缺密码 / 部分完成的项连同原因复制到剪贴板，方便发给别人或留档 */
+  const copyFailures = async () => {
+    const lines: string[] = [];
+    for (const j of list) {
+      if (!["needPassword", "failed", "partial", "cancelled"].includes(j.status)) continue;
+      lines.push(`${j.source}\t${statusView(j).text}${j.report?.message ? `\t${tb(j.report.message)}` : ""}`);
+      for (const f of j.report?.failed ?? []) lines.push(`  L${f.depth}\t${f.path}\t${f.needPassword ? t("缺密码") : t("失败")}\t${tb(f.reason)}`);
+    }
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      toast({ kind: "success", text: t("已复制 {0} 个待处理项的清单", retryable) });
+    } catch (e) {
+      toast({ kind: "error", text: String(e) });
+    }
   };
   const pickOutput = async () => {
     const p = await openDialog({ multiple: false, directory: true, title: t("选择输出根目录") }).catch(() => null);
@@ -352,6 +389,24 @@ export default function UnpackPage({
           </div>
         </div>
 
+        {scan && (
+          <div className="du-fade-in flex items-center gap-3 rounded-[12px] border border-hairline bg-surface px-4 py-2.5">
+            <FolderSearch size={16} strokeWidth={1.75} className="shrink-0 text-accent" />
+            <div className="min-w-0 flex-1">
+              <div className="tnum truncate text-[13px] font-medium text-ink">
+                {scan.folder ? t("正在扫描「{0}」…", baseName(scan.folder)) : t("正在扫描文件夹…")}
+              </div>
+              <div className="tnum mt-0.5 truncate text-[12px] text-ink-3">{t("已检查 {0} 个文件 · 找到 {1} 个压缩包", scan.files, scan.found)}</div>
+              <div className="mt-1.5 h-[3px] overflow-hidden rounded-full bg-subtle">
+                <div className="du-indeterminate h-full rounded-full bg-accent" />
+              </div>
+            </div>
+            <Button size="sm" variant="ghost" onClick={jobs.cancelScan}>
+              {t("取消扫描")}
+            </Button>
+          </div>
+        )}
+
         {/* 轻量整理开关条 */}
         <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 px-1 py-0.5">
           <Toggle checked={options.cleanupIntermediate} onChange={(v) => set("cleanupIntermediate", v)} label={t("清理中间包")} hint={t("只删除解压过程中产生的中间层压缩包，绝不删除你的原始压缩包")} />
@@ -367,6 +422,20 @@ export default function UnpackPage({
 
         {adv && (
           <div className="du-fade-in grid grid-cols-[1fr_1fr_2fr] gap-3 rounded-[12px] border border-hairline bg-surface p-3.5">
+            <div className="col-span-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-hairline pb-3">
+              <Toggle
+                checked={options.scanSubfolders}
+                onChange={(v) => set("scanSubfolders", v)}
+                label={t("扫描子文件夹")}
+                hint={t("拖入 / 选择文件夹时，连同所有子文件夹里的压缩包一起找出来")}
+              />
+              <Toggle
+                checked={options.openOutputWhenDone}
+                onChange={(v) => set("openOutputWhenDone", v)}
+                label={t("完成后打开输出文件夹")}
+                hint={t("一批解压全部结束后，自动在资源管理器中打开结果所在位置")}
+              />
+            </div>
             <label className="flex flex-col gap-1.5">
               <span className="text-[12px] text-ink-2">{t("最大递归深度")}</span>
               <Input className="tnum" type="number" min={1} max={50} value={options.maxDepth} onChange={(e) => set("maxDepth", Math.max(1, Math.min(50, Number(e.target.value) || 10)))} />
@@ -441,6 +510,11 @@ export default function UnpackPage({
                     <RotateCcw size={12} strokeWidth={2} /> {t("重试失败项")}
                   </Button>
                 </>
+              )}
+              {retryable > 0 && (
+                <Button size="icon-sm" variant="ghost" onClick={copyFailures} title={t("复制失败清单（路径 + 原因）")} aria-label={t("复制失败清单（路径 + 原因）")}>
+                  <ClipboardList size={14} strokeWidth={1.75} />
+                </Button>
               )}
               <Button size="sm" onClick={() => onOpenInBrowser(outputs)} disabled={!outputs.length} title={t("把所有解压结果一起加载到「筛选预览」")}>
                 <Eye size={13} strokeWidth={1.9} /> {t("全部结果去预览")}

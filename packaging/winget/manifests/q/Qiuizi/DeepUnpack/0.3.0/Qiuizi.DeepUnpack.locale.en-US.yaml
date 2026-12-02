@@ -1,0 +1,28 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.9.0.schema.json
+PackageIdentifier: Qiuizi.DeepUnpack
+PackageVersion: 0.3.0
+PackageLocale: en-US
+Publisher: Qiuizi
+PublisherUrl: https://github.com/Qiuizi
+PublisherSupportUrl: https://github.com/Qiuizi/DeepUnpack/issues
+PackageName: DeepUnpack
+PackageUrl: https://deepunpack.vercel.app
+License: MIT
+LicenseUrl: https://github.com/Qiuizi/DeepUnpack/blob/main/LICENSE
+ShortDescription: Unpack nested, encrypted and disguised archives all the way down, then preview and batch-rename the results.
+Description: |-
+  DeepUnpack recursively extracts archives inside archives - including encrypted layers and archives disguised with fake extensions - until only regular files remain.
+  Drop a whole folder (or right-click it in Explorer) and every archive inside is found, split volumes grouped and queued.
+  It tries candidate passwords (including the clipboard), lets you peek inside and extract only selected entries, fixes garbled ZIP file names, and ships with the official 7-Zip engine.
+Moniker: deepunpack
+Tags:
+  - 7zip
+  - archive
+  - extract
+  - unzip
+  - rar
+  - batch-rename
+  - tauri
+ReleaseNotesUrl: https://github.com/Qiuizi/DeepUnpack/releases/tag/v0.3.0
+ManifestType: defaultLocale
+ManifestVersion: 1.9.0

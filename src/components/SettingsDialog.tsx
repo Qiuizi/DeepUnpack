@@ -35,7 +35,9 @@ export function SettingsDialog({
   setTheme,
   options,
   setOptions,
+  checkUpdateOnOpen = false,
 }: {
+  checkUpdateOnOpen?: boolean;
   open: boolean;
   onClose: () => void;
   tools: Tools | null;
@@ -73,6 +75,12 @@ export function SettingsDialog({
       setUpd((u) => ({ ...u, state: "done" }));
     }
   };
+  // 从“发现新版本”提示点进来时直接检查一次，免得再点一下才看到更新内容
+  useEffect(() => {
+    if (open && checkUpdateOnOpen && (upd.state === "idle" || upd.state === "offline")) runCheck();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, checkUpdateOnOpen]);
+
   useEffect(() => {
     if (!open) return;
     api.getSettings().then(setS).catch(() => {});
@@ -95,7 +103,8 @@ export function SettingsDialog({
   const changeLang = async (l: Lang) => {
     setLang(l);
     // 右键菜单文案跟随界面语言
-    if (menu?.enabled) {
+    // 只更新指向本程序的菜单，不去改另一份安装版 / 便携版注册的菜单
+    if (menu?.enabled && menu.upToDate) {
       api.setContextMenu(true, tIn(l, "用 DeepUnpack 解到底")).then(setMenu).catch(() => {});
     }
   };
@@ -106,9 +115,11 @@ export function SettingsDialog({
       ? t("仅 Windows 可用")
       : menu.enabled
         ? menu.upToDate
-          ? t("已注册：在文件或文件夹上右键 →「用 DeepUnpack 解到底」")
-          : t("已注册，但指向其他位置的程序：{0}", menu.command ?? "")
-        : t("未注册。开启后可在文件 / 文件夹上右键直接解到底（仅当前用户，无需管理员）");
+          ? t("已注册：在文件、文件夹或文件夹空白处右键 →「用 DeepUnpack 解到底」")
+          : menu.complete
+            ? t("已注册，但指向其他位置的程序：{0}", menu.command ?? "")
+            : t("已注册，但缺少「文件夹空白处」菜单，点「修复」补齐")
+        : t("未注册。开启后可在文件、文件夹或文件夹空白处右键直接解到底（仅当前用户，无需管理员）");
 
   const pick = async (key: "sevenZipPath" | "ffmpegPath") => {
     const p = await openDialog({ multiple: false, directory: false, filters: [{ name: t("可执行文件"), extensions: ["exe"] }] }).catch(() => null);
@@ -223,7 +234,7 @@ export function SettingsDialog({
           </div>
         </Group>
 
-        <Group title={t("系统集成")} footer={t("右键菜单写入当前用户注册表 HKCU\\Software\\Classes，随时可关闭；多选文件时会一起加入队列。")}>
+        <Group title={t("系统集成")} footer={t("右键菜单写入当前用户注册表 HKCU\\Software\\Classes，随时可关闭；多选文件 / 文件夹时会一起加入队列，文件夹会扫描出其中全部压缩包。")}>
           <Row label={t("Windows 资源管理器右键菜单")} desc={<span title={menu?.command ?? undefined}>{menuDesc}</span>}>
             {menuBusy ? (
               <Loader2 size={16} strokeWidth={1.9} className="animate-spin text-ink-3" />

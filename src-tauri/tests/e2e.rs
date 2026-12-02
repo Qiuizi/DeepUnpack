@@ -127,6 +127,48 @@ fn e2e_keep_intermediate_when_cleanup_off() {
     assert!(find_file(&out, "secret.txt").is_some());
 }
 
+/// 取消后不留下解了一半的输出目录（否则重试会再生成一个「outer (2)」）。
+#[test]
+fn e2e_cancel_leaves_no_partial_output_dir() {
+    let exe = seven_zip();
+    let tmp = tempfile::tempdir().unwrap();
+    let outer = build_nested(tmp.path(), &exe);
+    let cancel = AtomicBool::new(true);
+    let ctx = ExtractCtx { seven_zip: exe, session_passwords: vec!["one".into()], clipboard_passwords: vec![], book_passwords: vec![], cancel: &cancel };
+    let report = extractor::extract_deep(&outer, &ExtractOptions::default(), &ctx, &mut |_| {});
+    assert_eq!(report.status, JobStatus::Cancelled);
+    assert!(report.output_dir.is_none());
+    let dirs: Vec<_> = fs::read_dir(tmp.path()).unwrap().flatten().filter(|e| e.path().is_dir()).collect();
+    assert!(dirs.is_empty(), "不应留下输出目录：{:?}", dirs.iter().map(|d| d.path()).collect::<Vec<_>>());
+}
+
+/// 中途停下（这里用最大深度 1 模拟只解了第一层）后点「重试」：从输出目录里剩下的中间层继续，不从头再解。
+#[test]
+fn e2e_resume_continues_from_existing_output() {
+    let exe = seven_zip();
+    let tmp = tempfile::tempdir().unwrap();
+    let outer = build_nested(tmp.path(), &exe);
+    let ctx = ExtractCtx {
+        seven_zip: exe,
+        session_passwords: vec!["one".into(), "two".into()],
+        clipboard_passwords: vec![],
+        book_passwords: vec![],
+        cancel: &NO_CANCEL,
+    };
+    let shallow = ExtractOptions { max_depth: 1, ..Default::default() };
+    let first = extractor::extract_deep(&outer, &shallow, &ctx, &mut |_| {});
+    let out = PathBuf::from(first.output_dir.clone().unwrap());
+    assert!(find_file(&out, "secret.txt").is_none());
+    let resumed = extractor::retry_items(&outer, &out, &[], &ExtractOptions::default(), &ctx, &mut |_| {});
+    assert_eq!(resumed.status, JobStatus::Success, "{}", resumed.message);
+    assert_eq!(resumed.output_dir.as_deref(), Some(out.to_string_lossy().as_ref()));
+    assert!(find_file(&out, "secret.txt").is_some());
+    assert!(remaining_archives(&out).is_empty());
+    // 没有生成第二份输出目录
+    let dirs = fs::read_dir(tmp.path()).unwrap().flatten().filter(|e| e.path().is_dir()).count();
+    assert_eq!(dirs, 1);
+}
+
 /// 回归：外层 7z(仅存储) 里套一个几乎同样大的加密 rar/zip，中间层不能被重复计入累计体积上限。
 /// （真实案例：17 GB 的外层包里是 17 GB 的内层包，默认 20 GB 上限却报“超出累计解压体积上限”。）
 #[test]
