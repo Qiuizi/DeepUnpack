@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.9.0.schema.json
+PackageIdentifier: Qiuizi.DeepUnpack
+PackageVersion: 0.3.1
+MinimumOSVersion: 10.0.17763.0
+InstallerType: nullsoft
+Scope: user
+InstallModes:
+  - interactive
+  - silent
+UpgradeBehavior: install
+ReleaseDate: 2026-12-05
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/Qiuizi/DeepUnpack/releases/download/v0.3.1/DeepUnpack_0.3.1_x64-setup.exe
+    InstallerSha256: D12E98F7BC7F35AD2B64D217429BB421B7403AE3C27CD114901E5C544D1CA088
+ManifestType: installer
+ManifestVersion: 1.9.0

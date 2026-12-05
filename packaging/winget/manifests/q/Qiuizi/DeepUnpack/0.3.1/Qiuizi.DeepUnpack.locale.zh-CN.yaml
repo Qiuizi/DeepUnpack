@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.locale.1.9.0.schema.json
+PackageIdentifier: Qiuizi.DeepUnpack
+PackageVersion: 0.3.1
+PackageLocale: zh-CN
+Publisher: Qiuizi
+PackageName: DeepUnpack 解到底
+PackageUrl: https://deepunpack.vercel.app
+License: MIT
+ShortDescription: 多层嵌套、加密、伪装后缀的压缩包一键解到底，解完即可筛选预览与批量重命名。
+Tags:
+  - 解压
+  - 压缩包
+  - 7zip
+  - 批量重命名
+ReleaseNotesUrl: https://github.com/Qiuizi/DeepUnpack/releases/tag/v0.3.1
+ManifestType: locale
+ManifestVersion: 1.9.0

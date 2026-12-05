@@ -13,7 +13,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/Qiuizi/DeepUnpack/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/Qiuizi/DeepUnpack/actions/workflows/ci.yml)
 [![License MIT](https://img.shields.io/badge/license-MIT-34c759?style=flat-square)](LICENSE)
 
-[**官网 deepunpack.vercel.app**](https://deepunpack.vercel.app) · [下载最新版](https://github.com/Qiuizi/DeepUnpack/releases/latest) · [v0.3 新功能](#v03-新功能) · [与 7-Zip / NanaZip / PeaZip 对比](#与-7-zip--nanazip--peazip-对比) · [常见问题](#常见问题)
+[**官网 deepunpack.vercel.app**](https://deepunpack.vercel.app) · [下载最新版](https://github.com/Qiuizi/DeepUnpack/releases/latest) · [v0.3.1 新功能](#v031-新功能) · [v0.3 新功能](#v03-新功能) · [与 7-Zip / NanaZip / PeaZip 对比](#与-7-zip--nanazip--peazip-对比) · [常见问题](#常见问题)
 
 <br />
 
@@ -27,6 +27,12 @@
 
 网上下载的资源常常是「压缩包套压缩包」：外层 7z 套着改成 `.jpg` 的 zip，里面再套一个加密 rar，每层密码还不一样。
 **DeepUnpack 把它变成拖进去、点一下** —— 或者干脆在资源管理器里右键「用 DeepUnpack 解到底」。内置 7-Zip 引擎，下载即用；全部本地离线处理，每一步都能批量。
+
+## v0.3.1 新功能
+
+| | |
+| :-- | :-- |
+| **密码提示 / 掩码猜测面板** | 针对自己忘记密码的压缩包做自救：输入还记得的线索（词 / 名字 / 生日片段、长度范围、hashcat 风格掩码 `?l?u?d?s`、前后缀）和变体开关（首字母大写 / 全大写、追加数字 0–99 与年份、leet 替换、分隔符）。后端生成**有上限**的候选，经既有密码探测流水线逐个尝试，带实时进度与取消，命中后写入 DPAPI 加密密码本。候选完全由线索展开且始终受上限约束，**不是盲目暴力破解**。 |
 
 ## v0.3 新功能
 
@@ -120,8 +126,8 @@ DeepUnpack **不是**通用压缩软件的替代品 —— 它专注「把下载
 
 | 文件 | 说明 |
 | :-- | :-- |
-| `DeepUnpack_0.3.0_x64-setup.exe` | 安装版（推荐），内置 7-Zip 引擎，开箱即用，支持应用内更新 |
-| `DeepUnpack_0.3.0_x64_portable.zip` | 便携版，解压即用：`deep-unpack.exe` + `resources/7zip/` |
+| `DeepUnpack_0.3.1_x64-setup.exe` | 安装版（推荐），内置 7-Zip 引擎，开箱即用，支持应用内更新 |
+| `DeepUnpack_0.3.1_x64_portable.zip` | 便携版，解压即用：`deep-unpack.exe` + `resources/7zip/` |
 | `SHA256SUMS.txt` | 校验：`Get-FileHash .\文件名 -Algorithm SHA256` |
 
 - 系统：Windows 10 / 11 x64（自带 WebView2）。**无需另装 7-Zip**；如需改用自己的 7-Zip / NanaZip，可在设置里指定路径。
@@ -135,7 +141,7 @@ DeepUnpack **不是**通用压缩软件的替代品 —— 它专注「把下载
 scoop install https://raw.githubusercontent.com/Qiuizi/DeepUnpack/main/packaging/scoop/deepunpack.json
 
 # WinGet（清单在 packaging/winget，尚未提交到 winget-pkgs；本地安装需先 winget settings --enable LocalManifestFiles）
-winget install --manifest .\packaging\winget\manifests\q\Qiuizi\DeepUnpack\0.3.0
+winget install --manifest .\packaging\winget\manifests\q\Qiuizi\DeepUnpack\0.3.1
 ```
 
 > 隐私：所有处理都在本机离线完成；密码本使用 **Windows DPAPI** 加密保存在 `%APPDATA%\com.qiuizi.deepunpack\`（旧版明文自动迁移）；删除默认进系统回收站。详见 [SECURITY.md](SECURITY.md)。
@@ -149,7 +155,7 @@ DeepUnpack 是个人开源项目，暂未购买代码签名证书，新版本发
 如不放心，可先用 Release 附带的 `SHA256SUMS.txt` 校验：
 
 ```powershell
-Get-FileHash .\DeepUnpack_0.3.0_x64-setup.exe -Algorithm SHA256
+Get-FileHash .\DeepUnpack_0.3.1_x64-setup.exe -Algorithm SHA256
 ```
 
 所有安装包均由公开的 [GitHub Actions 工作流](.github/workflows/release.yml) 或本仓库脚本从源码构建，可自行复现。
@@ -191,7 +197,7 @@ cd src-tauri && cargo test   # 单元测试 + 端到端测试（真实 7z，含�
 ./scripts/package-release.ps1  # 汇总安装包 + 便携版 zip + SHA256SUMS.txt 到 release-assets/
 ```
 
-产物：`src-tauri/target/release/deep-unpack.exe`、`src-tauri/target/release/bundle/nsis/DeepUnpack_0.3.0_x64-setup.exe`。
+产物：`src-tauri/target/release/deep-unpack.exe`、`src-tauri/target/release/bundle/nsis/DeepUnpack_0.3.1_x64-setup.exe`。
 
 CI：每次推送到 `main` 在 `windows-latest` 上跑 `pnpm build` + `cargo test`；推送 `v*` tag 自动拉取官方 7-Zip、构建、打包便携版、生成 `SHA256SUMS.txt` 并发布 Release（见 `.github/workflows/`）。
 
@@ -208,7 +214,7 @@ DeepUnpack/
 │  ├─ App.tsx                  # 一体化毛玻璃顶栏（分段切换 / 主题 / 窗口控制）、全局拖放分发
 │  ├─ index.css                # OKLCH 亮暗语义令牌、毛玻璃与动效工具类
 │  ├─ pages/                   # UnpackPage · BrowsePage · RenamePage
-│  ├─ components/              # ui 基础组件、Quick Look 灯箱、缩略图、密码本、设置
+│  ├─ components/              # ui 基础组件、Quick Look 灯箱、缩略图、密码本、GuessDialog.tsx、设置
 │  └─ lib/                     # api（invoke 封装）、i18n（中 / 英）、useJobs、theme、diff、demo（仅截图演示）
 └─ src-tauri/                  # Rust（Tauri 2）
    ├─ src/

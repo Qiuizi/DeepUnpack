@@ -13,7 +13,7 @@ Drop in nested archives. Unpack all the way down — then filter, preview and ba
 [![CI](https://img.shields.io/github/actions/workflow/status/Qiuizi/DeepUnpack/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/Qiuizi/DeepUnpack/actions/workflows/ci.yml)
 [![License MIT](https://img.shields.io/badge/license-MIT-34c759?style=flat-square)](LICENSE)
 
-[**Website · deepunpack.vercel.app**](https://deepunpack.vercel.app) · [Download latest](https://github.com/Qiuizi/DeepUnpack/releases/latest) · [What's new in v0.3](#whats-new-in-v03) · [vs 7-Zip / NanaZip / PeaZip](#how-it-compares-to-7-zip--nanazip--peazip) · [FAQ](#faq)
+[**Website · deepunpack.vercel.app**](https://deepunpack.vercel.app) · [Download latest](https://github.com/Qiuizi/DeepUnpack/releases/latest) · [What's new in v0.3.1](#whats-new-in-v031) · [What's new in v0.3](#whats-new-in-v03) · [vs 7-Zip / NanaZip / PeaZip](#how-it-compares-to-7-zip--nanazip--peazip) · [FAQ](#faq)
 
 <br />
 
@@ -27,6 +27,12 @@ Drop in nested archives. Unpack all the way down — then filter, preview and ba
 
 Files from the internet are often *archives inside archives*: a 7z wrapping a zip renamed to `.jpg`, wrapping an encrypted rar — each layer with a different password.
 **DeepUnpack turns that into drag, drop, done** — or just right-click → *Deep unpack with DeepUnpack* in Explorer. A built-in 7-Zip engine means nothing else to install, everything runs locally and offline, and every step works in batches.
+
+## What's new in v0.3.1
+
+| | |
+| :-- | :-- |
+| **Password hint / mask-guess panel** | Self-recovery for an archive whose password you forgot: enter the hints you remember (words / names / birthday fragments, length range, hashcat-style mask `?l?u?d?s`, prefix / suffix) plus variant toggles (capitalize / ALL CAPS, append digits 0–99 and years, leet, separators). The backend builds a **bounded** candidate set and tries each one through the existing password-probing pipeline, with live progress and cancel; a hit is saved to the DPAPI-encrypted password book. Candidates are derived only from your hints and always capped — **not blind brute force**. |
 
 ## What's new in v0.3
 
@@ -120,8 +126,8 @@ Get it from [GitHub Releases](https://github.com/Qiuizi/DeepUnpack/releases/late
 
 | File | What it is |
 | :-- | :-- |
-| `DeepUnpack_0.3.0_x64-setup.exe` | Installer (recommended), built-in 7-Zip engine, in-app updates |
-| `DeepUnpack_0.3.0_x64_portable.zip` | Portable: `deep-unpack.exe` + `resources/7zip/`, unzip and run |
+| `DeepUnpack_0.3.1_x64-setup.exe` | Installer (recommended), built-in 7-Zip engine, in-app updates |
+| `DeepUnpack_0.3.1_x64_portable.zip` | Portable: `deep-unpack.exe` + `resources/7zip/`, unzip and run |
 | `SHA256SUMS.txt` | Checksums — `Get-FileHash .\file -Algorithm SHA256` |
 
 - Windows 10 / 11 x64 (WebView2 is preinstalled). **No separate 7-Zip needed**; point Settings to your own 7-Zip / NanaZip if you prefer.
@@ -135,7 +141,7 @@ Get it from [GitHub Releases](https://github.com/Qiuizi/DeepUnpack/releases/late
 scoop install https://raw.githubusercontent.com/Qiuizi/DeepUnpack/main/packaging/scoop/deepunpack.json
 
 # WinGet (manifests in packaging/winget, not submitted to winget-pkgs yet; run `winget settings --enable LocalManifestFiles` first)
-winget install --manifest .\packaging\winget\manifests\q\Qiuizi\DeepUnpack\0.3.0
+winget install --manifest .\packaging\winget\manifests\q\Qiuizi\DeepUnpack\0.3.1
 ```
 
 > Privacy: everything runs locally and offline. The password book is encrypted with **Windows DPAPI** in `%APPDATA%\com.qiuizi.deepunpack\` (old plaintext books are migrated automatically). Deletions go to the Recycle Bin by default. See [SECURITY.md](SECURITY.md).
@@ -149,7 +155,7 @@ DeepUnpack is an independent open-source project without a paid code-signing cer
 To be sure, verify the download against `SHA256SUMS.txt` from the release:
 
 ```powershell
-Get-FileHash .\DeepUnpack_0.3.0_x64-setup.exe -Algorithm SHA256
+Get-FileHash .\DeepUnpack_0.3.1_x64-setup.exe -Algorithm SHA256
 ```
 
 Every installer is built from this source by the public [GitHub Actions workflow](.github/workflows/release.yml) or the scripts in this repo, so you can reproduce it.
@@ -205,7 +211,7 @@ DeepUnpack/
 ├─ src/                        # React 19 + TypeScript + Tailwind CSS 4
 │  ├─ App.tsx                  # glass title bar, segmented tabs, global drag & drop, startup / context-menu paths
 │  ├─ pages/                   # UnpackPage · BrowsePage · RenamePage
-│  ├─ components/              # UI kit, Quick Look lightbox, thumbnails, password book, settings
+│  ├─ components/              # UI kit, Quick Look lightbox, thumbnails, password book, GuessDialog.tsx, settings
 │  └─ lib/                     # api, i18n (zh / en), useJobs, theme, diff, demo
 └─ src-tauri/                  # Rust (Tauri 2)
    ├─ src/
