@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
-import { Copy, KeyRound, Minus, Monitor, Moon, Settings, Square, Sun, X } from "lucide-react";
+import { Copy, KeyRound, Minus, Monitor, Moon, Settings, Square, Sun, WandSparkles, X } from "lucide-react";
 import { AppLogo } from "./components/AppLogo";
 import { api, errText, OPEN_PATHS_EVENT } from "./lib/api";
 import { cx } from "./lib/format";
@@ -13,6 +13,7 @@ import { useTheme, type ThemeMode } from "./lib/theme";
 import { DEFAULT_OPTIONS, type ExtractOptions, type Tools } from "./lib/types";
 import { Segmented, useToast } from "./components/ui";
 import { PasswordDialog } from "./components/PasswordDialog";
+import { GuessDialog } from "./components/GuessDialog";
 import { SettingsDialog } from "./components/SettingsDialog";
 import UnpackPage from "./pages/UnpackPage";
 import BrowsePage from "./pages/BrowsePage";
@@ -81,6 +82,7 @@ export default function App() {
   const [renamePaths, setRenamePaths] = useState<string[]>(isDemo ? demoRenamePaths : []);
   const [browseSel, setBrowseSel] = useState(0);
   const [showPw, setShowPw] = useState(false);
+  const [showGuess, setShowGuess] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [tools, setTools] = useState<Tools | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -251,6 +253,9 @@ export default function App() {
           <button className={iconBtn} onClick={() => setShowPw(true)} title={t("密码本")} aria-label={t("密码本")}>
             <KeyRound size={16} strokeWidth={1.75} />
           </button>
+          <button className={iconBtn} onClick={() => setShowGuess(true)} title={t("密码猜测")} aria-label={t("密码猜测")}>
+            <WandSparkles size={16} strokeWidth={1.75} />
+          </button>
           <button className={iconBtn} onClick={() => setShowSettings(true)} title={t("设置")} aria-label={t("设置")}>
             <Settings size={16} strokeWidth={1.75} />
             {tools && !tools.sevenZip && <span className="absolute top-1.5 right-1.5 h-[7px] w-[7px] rounded-full bg-danger ring-2 ring-surface" />}
@@ -289,6 +294,7 @@ export default function App() {
       </main>
 
       <PasswordDialog open={showPw} onClose={() => setShowPw(false)} />
+      <GuessDialog open={showGuess} onClose={() => setShowGuess(false)} options={options} />
       <SettingsDialog
         open={showSettings}
         onClose={() => {

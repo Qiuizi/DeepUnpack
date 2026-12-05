@@ -4,6 +4,12 @@ All notable changes to DeepUnpack are documented here. 格式参考 [Keep a Chan
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-05
+
+### Added / 新增
+- **密码提示 / 掩码猜测面板**：针对「自己忘记密码」的压缩包做自救——输入你还记得的线索（词 / 名字 / 生日片段、长度范围、hashcat 风格掩码 `?l?u?d?s`、前后缀），配合变体开关（首字母大写 / 全大写、追加数字 0–99 与年份、leet 替换、分隔符），由后端生成**有上限**的候选，经既有密码探测流水线逐个尝试；带实时进度与取消，命中后按与解压一致的规则写入 DPAPI 加密密码本。候选空间完全由线索展开且始终受上限约束，**不是盲目暴力破解**。
+  **Password hint / mask-guess panel**: self-recovery for an archive whose password you forgot — enter the hints you remember (words / names / birthday fragments, length range, hashcat-style mask `?l?u?d?s`, prefix / suffix) plus variant toggles (capitalize / ALL CAPS, append digits & years, leet, separators). The backend builds a **bounded** candidate set and tries each one through the existing password-probing pipeline, with live progress and cancel; a hit is saved to the DPAPI-encrypted password book. Candidates are derived only from your hints and always capped — **not blind brute force**.
+
 ## [0.3.0] - 2026-12-02
 
 ### Added / 新增
@@ -74,7 +80,8 @@ All notable changes to DeepUnpack are documented here. 格式参考 [Keep a Chan
 - 安全门限：最大深度、累计体积上限（默认 **200 GB**，0 = 不限）、路径穿越拦截、符号链接移除、中间层不重复计体积。
 - 工程化：GitHub Actions CI（`pnpm build` + `cargo test`）与打 tag 自动发版、Issue 模板、`SECURITY.md`。
 
-[Unreleased]: https://github.com/Qiuizi/DeepUnpack/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/Qiuizi/DeepUnpack/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/Qiuizi/DeepUnpack/releases/tag/v0.3.1
 [0.3.0]: https://github.com/Qiuizi/DeepUnpack/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Qiuizi/DeepUnpack/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Qiuizi/DeepUnpack/releases/tag/v0.1.0

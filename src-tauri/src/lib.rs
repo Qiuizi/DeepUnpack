@@ -24,6 +24,8 @@ use tauri::{AppHandle, Emitter, Manager};
 static CANCEL: AtomicBool = AtomicBool::new(false);
 /// 文件夹扫描的取消标志（与解压互不干扰）
 static SCAN_CANCEL: AtomicBool = AtomicBool::new(false);
+/// 密码猜测的取消标志（与解压互不干扰）
+static GUESS_CANCEL: AtomicBool = AtomicBool::new(false);
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -295,6 +297,135 @@ fn cancel_extract() {
     CANCEL.store(true, Ordering::SeqCst);
 }
 
+// ---------- 密码猜测（由用户线索生成有界候选） ----------
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GuessReport {
+    found: Option<String>,
+    no_password: bool,
+    tried: u64,
+    total: u64,
+    truncated: bool,
+    elapsed_ms: u64,
+    cancelled: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GuessProgress {
+    job_id: String,
+    tried: u64,
+    total: u64,
+    percent: u8,
+}
+
+#[tauri::command]
+async fn guess_password(
+    app: AppHandle,
+    job_id: String,
+    source: String,
+    hints: passwords::GuessHints,
+    options: ExtractOptions,
+) -> Result<GuessReport, String> {
+    let s = load_settings(&app);
+    let exe = sevenzip::detect(Some(&s.seven_zip_path)).ok_or_else(|| ENGINE_MISSING.to_string())?;
+    GUESS_CANCEL.store(false, Ordering::SeqCst);
+    let app2 = app.clone();
+    let job = job_id.clone();
+    let report = blocking(move || -> Result<GuessReport, String> {
+        let start = std::time::Instant::now();
+        let src = PathBuf::from(&source);
+
+        // 先看这个包到底需不需要密码：能列出目录且没有任何加密条目 → 不需要。
+        let plain_listing = sevenzip::list(&exe, &src, None);
+        if plain_listing.as_ref().map_or(false, |l| !l.any_encrypted) {
+            return Ok(GuessReport {
+                found: None,
+                no_password: true,
+                tried: 0,
+                total: 0,
+                truncated: false,
+                elapsed_ms: start.elapsed().as_millis() as u64,
+                cancelled: false,
+            });
+        }
+        let probe = plain_listing.as_ref().and_then(|l| l.probe_entry());
+        if sevenzip::test_with(&exe, &src, None, probe.as_deref(), Some(&GUESS_CANCEL)) == sevenzip::Probe::Ok {
+            return Ok(GuessReport {
+                found: None,
+                no_password: true,
+                tried: 0,
+                total: 0,
+                truncated: false,
+                elapsed_ms: start.elapsed().as_millis() as u64,
+                cancelled: false,
+            });
+        }
+
+        let gen = passwords::generate_guess_candidates(&hints);
+        let total = gen.candidates.len() as u64;
+        let mut tried = 0u64;
+        let mut found: Option<String> = None;
+        let mut cancelled = false;
+        for (i, pw) in gen.candidates.iter().enumerate() {
+            if GUESS_CANCEL.load(Ordering::SeqCst) {
+                cancelled = true;
+                break;
+            }
+            tried += 1;
+            match sevenzip::test_with(&exe, &src, Some(pw), probe.as_deref(), Some(&GUESS_CANCEL)) {
+                sevenzip::Probe::Ok => {
+                    found = Some(pw.clone());
+                    break;
+                }
+                sevenzip::Probe::Cancelled => {
+                    cancelled = true;
+                    break;
+                }
+                sevenzip::Probe::NotArchive => return Err("不是可识别的压缩包".into()),
+                sevenzip::Probe::Error(msg) => {
+                    // 单个条目 CRC 失败不代表密码不对，继续试下一个。
+                    let low = msg.to_lowercase();
+                    if !(low.contains("data error") || low.contains("crc")) {
+                        return Err(msg);
+                    }
+                }
+                sevenzip::Probe::WrongPassword => {}
+            }
+            if (i + 1) % 64 == 0 || i + 1 == gen.candidates.len() {
+                let percent = if total == 0 { 0 } else { (tried.saturating_mul(100) / total).min(100) as u8 };
+                let _ = app2.emit("guess://event", GuessProgress { job_id: job.clone(), tried, total, percent });
+            }
+        }
+        Ok(GuessReport {
+            found,
+            no_password: false,
+            tried,
+            total,
+            truncated: gen.truncated,
+            elapsed_ms: start.elapsed().as_millis() as u64,
+            cancelled,
+        })
+    })
+    .await??;
+
+    // 命中的密码按与解压一致的规则记入密码本。
+    if let Some(pw) = report.found.as_ref().filter(|_| options.remember_passwords) {
+        let path = book_path(&app);
+        let mut book = passwords::PasswordBook::load(&path);
+        book.add([pw.clone()]);
+        book.bump(pw);
+        let _ = book.save(&path);
+    }
+    Ok(report)
+}
+
+#[tauri::command]
+fn cancel_guess() {
+    GUESS_CANCEL.store(true, Ordering::SeqCst);
+}
+
 // ---------- 密码本 ----------
 
 #[tauri::command]
@@ -511,6 +642,8 @@ pub fn run() {
             inspect_archive,
             extract_archive_entries,
             cancel_extract,
+            guess_password,
+            cancel_guess,
             list_passwords,
             add_passwords,
             remove_password,

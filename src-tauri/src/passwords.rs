@@ -7,6 +7,7 @@
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -213,6 +214,319 @@ impl PasswordBook {
     }
 }
 
+// ---------- 密码猜测：由用户线索生成有界候选 ----------
+//
+// 只用于找回用户自己忘记密码的压缩包：候选空间完全由用户给的线索（词、掩码、前后缀）
+// 展开而来，并始终受 `max_candidates` 硬上限约束，绝不盲目穷举整个密码空间。
+
+/// 用户记得的密码线索。
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GuessHints {
+    /// 记得的词 / 名字 / 生日片段，每行一个。
+    pub tokens: Vec<String>,
+    pub min_len: Option<usize>,
+    pub max_len: Option<usize>,
+    /// hashcat 风格掩码（例如 `?l?l?d?d`）；空 = 不使用。
+    pub mask: String,
+    pub prefix: String,
+    pub suffix: String,
+    /// 额外尝试首字母大写与全大写变体
+    pub capitalize: bool,
+    /// 额外追加 ""、0..=9、00..=99
+    pub append_digits: bool,
+    /// 额外追加 1950..=2030
+    pub append_years: bool,
+    /// 额外尝试基础 leet 替换（a→@/4、e→3、i→1、o→0、s→$/5）
+    pub leet: bool,
+    /// 两个词拼接时也尝试 `.`、`_`、`-` 分隔
+    pub separators: bool,
+    /// 硬上限，钳制到 1..=2_000_000；0 表示默认 100_000
+    pub max_candidates: usize,
+}
+
+pub struct GuessGen {
+    pub candidates: Vec<String>,
+    pub truncated: bool,
+    pub estimated_total: u64,
+}
+
+const DEFAULT_MAX_GUESS_CANDIDATES: usize = 100_000;
+const MAX_GUESS_CANDIDATES: usize = 2_000_000;
+
+struct CandidateSink {
+    out: Vec<String>,
+    seen: HashSet<String>,
+    cap: usize,
+    min: Option<usize>,
+    max: Option<usize>,
+    truncated: bool,
+}
+
+impl CandidateSink {
+    /// 加入一个候选；返回 false 表示已达上限、调用方应停止生成。
+    fn push(&mut self, s: String) -> bool {
+        let n = s.chars().count();
+        if self.min.map_or(false, |m| n < m) || self.max.map_or(false, |m| n > m) {
+            return true;
+        }
+        if self.seen.contains(&s) {
+            return true;
+        }
+        if self.out.len() >= self.cap {
+            self.truncated = true;
+            return false;
+        }
+        self.seen.insert(s.clone());
+        self.out.push(s);
+        true
+    }
+}
+
+fn capitalize_first(s: &str) -> String {
+    let mut it = s.chars();
+    match it.next() {
+        Some(c) => c.to_uppercase().collect::<String>() + it.as_str(),
+        None => String::new(),
+    }
+}
+
+fn leet_variant(s: &str, alt: bool) -> String {
+    s.chars()
+        .map(|c| match c.to_ascii_lowercase() {
+            'a' if alt => '4',
+            'a' => '@',
+            'e' => '3',
+            'i' => '1',
+            'o' => '0',
+            's' if alt => '5',
+            's' => '$',
+            _ => c,
+        })
+        .collect()
+}
+
+fn token_variants(token: &str, h: &GuessHints) -> Vec<String> {
+    let mut v = vec![token.to_string()];
+    if h.capitalize {
+        for x in [capitalize_first(token), token.to_uppercase()] {
+            if !v.contains(&x) {
+                v.push(x);
+            }
+        }
+    }
+    if h.leet {
+        for alt in [false, true] {
+            let x = leet_variant(token, alt);
+            if !v.contains(&x) {
+                v.push(x);
+            }
+        }
+    }
+    v
+}
+
+/// 对每个基础串应用前缀 / 后缀，并按开关追加数字与年份。
+fn push_with_affixes(sink: &mut CandidateSink, h: &GuessHints, s: &str) -> bool {
+    let core = format!("{}{}{}", h.prefix, s, h.suffix);
+    if !sink.push(core.clone()) {
+        return false;
+    }
+    if h.append_digits {
+        for d in 0..10 {
+            if !sink.push(format!("{core}{d}")) {
+                return false;
+            }
+        }
+        for d in 0..100 {
+            if !sink.push(format!("{core}{d:02}")) {
+                return false;
+            }
+        }
+    }
+    if h.append_years {
+        for y in 1950..=2030 {
+            if !sink.push(format!("{core}{y}")) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn mask_classes(kind: char) -> Option<Vec<char>> {
+    let range = |a: char, b: char| (a..=b).collect::<Vec<_>>();
+    Some(match kind {
+        'l' => range('a', 'z'),
+        'u' => range('A', 'Z'),
+        'd' => range('0', '9'),
+        's' => "!@#$%^&*._-".chars().collect(),
+        'a' => {
+            let mut v = range('a', 'z');
+            v.extend(range('A', 'Z'));
+            v.extend(range('0', '9'));
+            v.extend("!@#$%^&*._-".chars());
+            v
+        }
+        _ => return None,
+    })
+}
+
+/// 解析掩码为逐位字符集合：`?l ?u ?d ?s ?a`，`??` 为字面 `?`，其它字符原样。
+fn parse_mask(mask: &str) -> Vec<Vec<char>> {
+    let chars: Vec<char> = mask.chars().collect();
+    let mut segs = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '?' {
+            match chars.get(i + 1) {
+                Some('?') => {
+                    segs.push(vec!['?']);
+                    i += 2;
+                    continue;
+                }
+                Some(k) => {
+                    if let Some(set) = mask_classes(*k) {
+                        segs.push(set);
+                        i += 2;
+                        continue;
+                    }
+                }
+                None => {}
+            }
+        }
+        segs.push(vec![c]);
+        i += 1;
+    }
+    segs
+}
+
+/// 掩码里程表进一位；返回 false 表示已枚举完所有组合。
+fn advance_mask(idx: &mut [usize], lens: &[usize]) -> bool {
+    for k in (0..idx.len()).rev() {
+        idx[k] += 1;
+        if idx[k] < lens[k] {
+            return true;
+        }
+        idx[k] = 0;
+    }
+    false
+}
+
+fn expand_mask(segs: &[Vec<char>], sink: &mut CandidateSink, cap: usize) {
+    let total = mask_size(segs);
+    let lens: Vec<usize> = segs.iter().map(Vec::len).collect();
+    let mut idx = vec![0usize; segs.len()];
+    let mut produced: u64 = 0;
+    loop {
+        let mut s = String::new();
+        for (k, seg) in segs.iter().enumerate() {
+            s.push(seg[idx[k]]);
+        }
+        produced += 1;
+        if !sink.push(s) {
+            break;
+        }
+        if produced >= cap as u64 {
+            if produced < total {
+                sink.truncated = true;
+            }
+            break;
+        }
+        if !advance_mask(&mut idx, &lens) {
+            break;
+        }
+    }
+}
+
+fn mask_size(segs: &[Vec<char>]) -> u64 {
+    segs.iter().fold(1u64, |acc, s| acc.saturating_mul(s.len() as u64))
+}
+
+/// 由线索生成候选密码：确定、去重、按“最可能命中”排序，并受 [`GuessHints::max_candidates`] 限制。
+pub fn generate_guess_candidates(h: &GuessHints) -> GuessGen {
+    let cap = if h.max_candidates == 0 {
+        DEFAULT_MAX_GUESS_CANDIDATES
+    } else {
+        h.max_candidates.clamp(1, MAX_GUESS_CANDIDATES)
+    };
+
+    let mut tokens: Vec<String> = Vec::new();
+    for raw in &h.tokens {
+        let t = raw.trim();
+        if !t.is_empty() && !tokens.iter().any(|x| x == t) {
+            tokens.push(t.to_string());
+        }
+    }
+    let groups: Vec<Vec<String>> = tokens.iter().map(|t| token_variants(t, h)).collect();
+
+    let per_string: u64 = 1 + if h.append_digits { 110 } else { 0 } + if h.append_years { 81 } else { 0 };
+    let sep_count: u64 = if h.separators { 4 } else { 1 };
+    let mask_segs = parse_mask(&h.mask);
+    let has_mask = !mask_segs.is_empty();
+
+    // estimated_total 是“不设上限时”的大致规模（去重前、忽略长度过滤），可能饱和。
+    let mut estimated: u64 = 0;
+    for g in &groups {
+        estimated = estimated.saturating_add((g.len() as u64).saturating_mul(per_string));
+    }
+    for (i, gi) in groups.iter().enumerate() {
+        for (j, gj) in groups.iter().enumerate() {
+            if i != j {
+                estimated = estimated.saturating_add(
+                    (gi.len() as u64).saturating_mul(gj.len() as u64).saturating_mul(sep_count).saturating_mul(per_string),
+                );
+            }
+        }
+    }
+    if has_mask {
+        estimated = estimated.saturating_add(mask_size(&mask_segs));
+    }
+
+    let mut sink = CandidateSink { out: Vec::new(), seen: HashSet::new(), cap, min: h.min_len, max: h.max_len, truncated: false };
+
+    // 单词（含大小写 / leet 变体）最可能命中，排在最前。
+    'singles: for g in &groups {
+        for s in g {
+            if !push_with_affixes(&mut sink, h, s) {
+                break 'singles;
+            }
+        }
+    }
+
+    if !sink.truncated {
+        'pairs: for (i, gi) in groups.iter().enumerate() {
+            for (j, gj) in groups.iter().enumerate() {
+                if i == j {
+                    continue;
+                }
+                for a in gi {
+                    for b in gj {
+                        let continued = if h.separators {
+                            ["", ".", "_", "-"]
+                                .iter()
+                                .all(|sep| push_with_affixes(&mut sink, h, &format!("{a}{sep}{b}")))
+                        } else {
+                            push_with_affixes(&mut sink, h, &format!("{a}{b}"))
+                        };
+                        if !continued {
+                            break 'pairs;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if has_mask && !sink.truncated {
+        expand_mask(&mask_segs, &mut sink, cap);
+    }
+
+    let candidates = sink.out;
+    GuessGen { estimated_total: estimated.max(candidates.len() as u64), truncated: sink.truncated, candidates }
+}
+
 /// 把多行/逗号分隔文本拆成候选密码。
 pub fn split_candidates(text: &str) -> Vec<String> {
     text.lines()
@@ -401,5 +715,69 @@ mod tests {
         assert_eq!(b.add(vec!["a".into(), "b".into(), "a".into(), " ".into()]), 2);
         b.bump("b");
         assert_eq!(b.ordered(), vec!["b", "a"]);
+    }
+
+    #[test]
+    fn guess_token_with_digits() {
+        let h = GuessHints { tokens: vec!["abc".into()], append_digits: true, ..Default::default() };
+        let g = generate_guess_candidates(&h);
+        assert!(g.candidates.iter().any(|c| c == "abc"));
+        assert!(g.candidates.iter().any(|c| c == "abc7"));
+        assert!(g.candidates.iter().any(|c| c == "abc42"));
+        assert!(!g.truncated);
+        assert!(g.estimated_total >= g.candidates.len() as u64);
+    }
+
+    #[test]
+    fn guess_capitalize_variants() {
+        let h = GuessHints { tokens: vec!["abc".into()], capitalize: true, ..Default::default() };
+        let g = generate_guess_candidates(&h);
+        for want in ["abc", "Abc", "ABC"] {
+            assert!(g.candidates.iter().any(|c| c == want), "missing {want}");
+        }
+    }
+
+    #[test]
+    fn guess_mask_expands_full_product() {
+        let h = GuessHints { mask: "?l?d".into(), ..Default::default() };
+        let g = generate_guess_candidates(&h);
+        assert_eq!(g.candidates.len(), 26 * 10);
+        assert!(g.candidates.iter().any(|c| c == "a0"));
+        assert!(g.candidates.iter().any(|c| c == "z9"));
+        assert!(!g.truncated);
+        assert_eq!(g.estimated_total, 260);
+    }
+
+    #[test]
+    fn guess_length_filter_is_inclusive() {
+        let h = GuessHints {
+            tokens: vec!["abc".into()],
+            min_len: Some(4),
+            max_len: Some(4),
+            append_digits: true,
+            ..Default::default()
+        };
+        let g = generate_guess_candidates(&h);
+        assert_eq!(g.candidates.len(), 10);
+        assert!(g.candidates.iter().all(|c| c.chars().count() == 4));
+    }
+
+    #[test]
+    fn guess_cap_is_respected_and_reported() {
+        let h = GuessHints { tokens: vec!["abc".into()], append_digits: true, max_candidates: 5, ..Default::default() };
+        let g = generate_guess_candidates(&h);
+        assert_eq!(g.candidates.len(), 5);
+        assert!(g.truncated);
+        assert!(g.estimated_total > g.candidates.len() as u64);
+    }
+
+    #[test]
+    fn guess_mask_cap_is_bounded() {
+        let h = GuessHints { mask: "?l?l?d?d".into(), max_candidates: 100, ..Default::default() };
+        let g = generate_guess_candidates(&h);
+        assert_eq!(g.candidates.len(), 100);
+        assert!(g.truncated);
+        // 完整空间：26 * 26 * 10 * 10
+        assert_eq!(g.estimated_total, 26 * 26 * 10 * 10);
     }
 }

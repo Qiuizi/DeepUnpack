@@ -308,3 +308,37 @@ export interface ExtractEntriesResult {
   totalBytes: number;
   files: string[];
 }
+
+// ---------------- 密码提示 / 掩码猜测 ----------------
+
+export interface GuessHints {
+  tokens: string[];
+  minLen: number | null;
+  maxLen: number | null;
+  mask: string;
+  prefix: string;
+  suffix: string;
+  capitalize: boolean;
+  appendDigits: boolean;
+  appendYears: boolean;
+  leet: boolean;
+  separators: boolean;
+  maxCandidates: number;
+}
+
+export interface GuessReport {
+  found: string | null;
+  noPassword: boolean;
+  tried: number;
+  total: number;
+  truncated: boolean;
+  elapsedMs: number;
+  cancelled: boolean;
+}
+
+export interface GuessProgress {
+  jobId: string;
+  tried: number;
+  total: number;
+  percent: number;
+}

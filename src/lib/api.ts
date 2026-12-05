@@ -11,6 +11,8 @@ import type {
   ExtractOptions,
   ExtractReport,
   FailedItem,
+  GuessHints,
+  GuessReport,
   InspectResult,
   JournalEntry,
   PasswordEntry,
@@ -46,6 +48,9 @@ export const api = {
   inspectArchive: (source: string, passwords: string[], options: ExtractOptions) => call<InspectResult>("inspect_archive", { source, passwords, options }),
   extractArchiveEntries: (source: string, entries: string[], outputDir: string | null, password: string | null, options: ExtractOptions) =>
     call<ExtractEntriesResult>("extract_archive_entries", { source, entries, outputDir, password, options }),
+  guessPassword: (jobId: string, source: string, hints: GuessHints, options: ExtractOptions) =>
+    call<GuessReport>("guess_password", { jobId, source, hints, options }),
+  cancelGuess: () => call<void>("cancel_guess"),
   listPasswords: () => call<PasswordEntry[]>("list_passwords"),
   addPasswords: (text: string) => call<number>("add_passwords", { text }),
   removePassword: (password: string) => call<void>("remove_password", { password }),
@@ -69,6 +74,9 @@ export const api = {
 
 /** 文件夹扫描进度事件 */
 export const EXPAND_PROGRESS_EVENT = "expand://progress";
+
+/** 密码猜测进度事件 */
+export const GUESS_EVENT = "guess://event";
 
 /** 右键菜单 / 第二次启动时后端发出的“有新的待入队路径”通知（路径用 takeStartupPaths 取走） */
 export const OPEN_PATHS_EVENT = "deep-unpack://open-paths";
