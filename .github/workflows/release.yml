@@ -40,6 +40,8 @@ jobs:
           } else {
             echo "skip=false" >> $env:GITHUB_OUTPUT
           }
+          # gh exits non-zero when no release exists for the tag yet; that is the normal first-run case
+          exit 0
 
       - uses: pnpm/action-setup@v4
         if: steps.check.outputs.skip != 'true'
